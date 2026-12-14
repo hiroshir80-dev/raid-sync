@@ -99,8 +99,8 @@ const CSS = `
 /* 背景のイラスト：薄く敷き詰める（文字の読みやすさを優先して不透明度は低め） */
 .gr::before {
   content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background: url("/bg-tile.png") 0 0 / 300px 300px repeat; /* 元画像 bg-hightouch.png を市松・傾きつきで並べたタイル */
-  opacity: .22; mix-blend-mode: multiply; /* 白地を背景のピンクに溶かす */
+  background: url("/bg-tile.png") 0 0 / 500px 500px repeat; /* 元画像 bg-hightouch.png を市松・傾きつきで並べたタイル */
+  opacity: .12; mix-blend-mode: multiply; /* 白地を背景のピンクに溶かす */
 }
 .gr *, .gr *::before, .gr *::after { box-sizing: border-box; }
 .gr h1,.gr h2,.gr h3,.gr p,.gr ul { margin: 0; padding: 0; }
