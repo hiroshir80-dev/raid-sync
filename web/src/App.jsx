@@ -74,7 +74,7 @@ const raidState = (r) => {
 /* ===================== スタイル ===================== */
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@500;700;800&family=Oswald:wght@600;700&display=swap');
 
 .gr {
   display: flow-root;
@@ -84,6 +84,7 @@ const CSS = `
   --text: #2b1d4e; --muted: #7d6f9c;
   --pop: 3px 3px 0 var(--line);
   --disp: 'Dela Gothic One', 'M PLUS Rounded 1c', sans-serif;
+  --num: 'Oswald', 'Dela Gothic One', 'M PLUS Rounded 1c', sans-serif; /* 数字は長体。漢字・かなは Dela Gothic One に落ちる */
   --body: 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', sans-serif;
   min-height: 100vh;
   background:
@@ -413,6 +414,22 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
 .gr-confirm { display: inline-flex; gap: 5px; }
 
 .gr-narrow { max-width: 500px; margin: 0 auto; }
+
+/* --- 数字（長体） --- */
+.gr-cal-month, .gr-day .n, .gr-day .cnt, .gr-slot-time, .gr-slot-num,
+.gr-best-tm, .gr-best-n b, .gr-numin, .gr-tbl .num, .gr-tbl tfoot .num {
+  font-family: var(--num); font-weight: 700; letter-spacing: .01em;
+}
+.gr-slot-num { font-size: 16px; }
+.gr-slot-num small { font-family: var(--body); font-weight: 800; font-size: 11px; margin-left: 1px; }
+.gr-cal-month { font-size: 24px; }
+.gr-day .n { font-size: 17px; }
+.gr-best-tm { font-size: 34px; }
+.gr-best-n b { font-size: 30px; }
+.gr-numin { font-size: 34px; }
+.gr-tbl .num { font-size: 15px; font-weight: 600; }
+.gr-tbl tfoot .num { font-size: 21px; font-weight: 700; }
+@media (max-width: 520px) { .gr-tbl tfoot .num { font-size: 18px; } }
 
 @media (prefers-reduced-motion: reduce) { .gr * { transition: none !important; } }
 `;
@@ -894,7 +911,7 @@ function DayPlanner({ raid, dateK, members, me, onToggleSlots }) {
                   <span className="gr-slot-fill" style={{ width: `${pct}%` }} />
                   <span className="gr-slot-names">{names.join("・")}</span>
                 </button>
-                <span className={`gr-slot-num ${best ? "best" : ""}`}>{names.length ? `${names.length}人` : ""}</span>
+                <span className={`gr-slot-num ${best ? "best" : ""}`}>{names.length ? <>{names.length}<small>人</small></> : ""}</span>
               </div>
               {open && (
                 <div className="gr-slot-detail">
