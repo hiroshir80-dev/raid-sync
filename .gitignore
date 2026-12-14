@@ -1,0 +1,13 @@
+node_modules/
+bot/.env
+
+# 実行時のデータベース
+server/*.db
+server/*.db-shm
+server/*.db-wal
+
+# ビルド成果物
+web/dist/
+
+# Claude Codeのローカル設定
+.claude/settings.local.json

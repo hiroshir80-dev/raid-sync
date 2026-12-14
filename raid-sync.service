@@ -1,0 +1,17 @@
+[Unit]
+Description=RAID SYNC (まもダン ギルド共鳴調整)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=piromaru
+WorkingDirectory=/home/piromaru/raid-sync
+Environment=NODE_ENV=production
+Environment=PORT=8080
+ExecStart=/usr/local/bin/node server/server.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,85 @@
+このフォルダは「RAID SYNC」という、まもダン（まものダンジョン+）のギルド向けWebアプリです。
+Node.js(Express) + better-sqlite3 + React(Vite) で、本番はRaspberry Pi上でsystemdで常時稼働しています。
+（Piのユーザーは piromaru、配置先は /home/piromaru/raid-sync。外部へはTailscaleで公開）
+
+このアプリの「マガタマ・ツルギの本数入力」を、Discordだけで完結できるようにするDiscord Botを追加してください。
+まず README.md と server/server.js を読んで、DBの構成とAPIを把握してから始めてください。
+
+━━━━━━━━━━━━━━━━━━━━
+■ 前提（server.js の要点）
+━━━━━━━━━━━━━━━━━━━━
+- members：メンバー（id, name UNIQUE, is_gm ほか）。ログインは名前だけ
+- raids：レイド開催（id, name, start, end）。start/end は日付文字列
+- member_raids：メンバー×開催ごとのデータ（avail, magatama, tsurugi, shin_kyomei, kyomei）
+- 在庫はレイド開催ごとに独立している
+- Web画面は15秒ごとに /api/state を取得しているので、DBに書けば画面にも反映される
+
+━━━━━━━━━━━━━━━━━━━━
+■ 作ってほしいもの
+━━━━━━━━━━━━━━━━━━━━
+discord.js（v14）でBotを作る。サーバー本体とは別プロセスとし、bot/ フォルダにまとめる。
+
+【コマンド】
+コマンド名は英字、Discord上の表示は name_localizations で日本語にする（ja）。
+説明文も日本語にする。
+
+1. /link（表示：連携）
+   - オプション：name（表示：名前、文字列、必須）
+   - 実行したDiscordユーザーと、RAID SYNCのメンバー名を紐付ける。最初に1回だけ使う想定
+   - name は登録済みメンバーから選べるよう autocomplete にする
+   - 存在しない名前ならエラー。新規メンバー登録はBotではやらない（Webで登録してもらう）
+   - すでに別のDiscordユーザーが紐付けている名前は弾く
+   - 自分の紐付けを変える場合は上書きでよい
+
+2. /zaiko（表示：在庫）
+   - オプション：magatama（表示：マガタマ）と tsurugi（表示：ツルギ）。どちらも整数・任意・0以上
+   - 1回のコマンドで両方同時に送れる。片方だけの入力も可。両方空ならエラー
+   - 読み上げBotの /setspeed のように、オプションを選んで値を入れる一般的な形にする
+   - 未連携のユーザーには「先に /link で名前を連携してください」と返す
+   - 対象のレイドは「今日（Asia/Tokyo）が start〜end の範囲内」の開催。
+     複数あれば start が最も新しいもの。なければ「開催中のレイドがありません」と返す
+   - 指定された項目だけを更新する。avail / shin_kyomei / kyomei / 指定しなかった方の値は絶対に壊さない
+     （member_raids に行がなければ、既定値で作成）
+   - 返信は全員に見える通常メッセージ。例：
+     「〇〇 さんの在庫を更新しました（第3回レイド）マガタマ 1200 → 1500 / ツルギ 800」
+
+3. /ichiran（表示：一覧）
+   - 開催中レイドの全メンバーのマガタマ・ツルギと、ギルド合計を表示
+   - Embedで見やすく。全員に見える通常メッセージ
+
+エラー返信（未連携・開催なしなど）は ephemeral（本人にだけ見える）にする。
+
+【データの扱い】
+- Botは同じPi上で動くので、better-sqlite3 で同じ raid-sync.db を直接読み書きしてよい
+  （DB_PATH は環境変数で指定、既定は server/raid-sync.db）
+- WALモードなので busy_timeout を設定して、サーバーと同時アクセスしても落ちないようにする
+- 紐付けは新しいテーブル discord_links(discord_user_id PRIMARY KEY, member_id UNIQUE, linked_at) に保存。
+  members の削除で連動して消えるよう FOREIGN KEY ... ON DELETE CASCADE を付け、foreign_keys を ON にする
+- 既存テーブルのスキーマは変更しない。server.js にも手を入れない
+
+【設定・起動】
+- トークン等は bot/.env に置く（DISCORD_TOKEN, CLIENT_ID, GUILD_ID, DB_PATH）。
+  .env.example を用意し、.env は .gitignore に追加
+- コマンド登録スクリプト bot/deploy-commands.js を用意（ギルドコマンドとして登録し、即時反映）
+- package.json に scripts を追加：
+  "bot": "node bot/bot.js", "bot:deploy": "node bot/deploy-commands.js"
+- 依存：discord.js, dotenv（ルートの package.json に追加でよい）
+- 常時稼働用に raid-sync-bot.service を作成（raid-sync.service と同じ書式、User=piromaru、
+  WorkingDirectory=/home/piromaru/raid-sync、Restart=always、After に raid-sync.service）
+- 必要なIntentは Guilds のみ（メッセージ内容は読まない）
+
+━━━━━━━━━━━━━━━━━━━━
+■ 進め方
+━━━━━━━━━━━━━━━━━━━━
+1. 実装前に、作るファイルの一覧と方針を短く示してから進めてください
+2. 実装後、Discordにつながなくても検証できる部分（開催中レイドの判定、在庫更新で他の列が
+   壊れないこと、紐付けの重複防止）を、DBのコピーを使って確認してください。
+   本物の server/raid-sync.db は書き換えないこと
+3. 最後に README.md に「Discord Bot」の章を追加してください。内容：
+   - Discord Developer Portal でのアプリ作成、Bot トークン・Client ID の取得
+   - Bot の招待URLの作り方（scope: bot, applications.commands / 権限：メッセージ送信・埋め込みリンク）
+   - サーバーIDの取得（開発者モードをONにして右クリック）
+   - .env の書き方 → npm run bot:deploy → npm run bot での試運転
+   - Piで systemd に登録する手順
+4. 私はDiscord側の操作（トークン発行・招待）を自分でやるので、
+   それが必要になった時点で、何をすればいいか手順を教えてください

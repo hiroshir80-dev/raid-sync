@@ -1,0 +1,1193 @@
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+
+/* ===================== 定数 ===================== */
+
+const TOKEN_KEY = "raidsync.token";    // 端末に保存するログイン情報
+const LAST_RAID_KEY = "raidsync.raid";  // 最後に開いた開催
+const POLL_MS = 15000;                  // 他の人の入力を取り込む間隔
+
+const SLOT_MIN = 30;
+const SLOTS_PER_DAY = 48;
+const NIGHT_FROM = 36;           // 18:00
+const WD = ["日", "月", "火", "水", "木", "金", "土"];
+
+const slotLabel = (i) => {
+  const h = Math.floor((i * SLOT_MIN) / 60) % 24;
+  const m = (i * SLOT_MIN) % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+};
+const slotEnd = (i) => (i + 1 >= SLOTS_PER_DAY ? "24:00" : slotLabel(i + 1));
+
+const dateKey = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const parseKey = (k) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+const mdw = (k) => { const d = parseKey(k); return `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`; };
+const daysBetween = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 86400000);
+
+const fmtNum = (n) => Number(n || 0).toLocaleString("ja-JP");
+const newId = (p) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+/* 開催ごとのデータ（過去の開催は持ち越さない） */
+const EMPTY = { avail: {}, magatama: 0, tsurugi: 0, shinKyomei: 0, kyomei: 0 };
+
+/* 在庫の項目（入力欄と一覧の列はこの順に並ぶ） */
+const ITEMS = [
+  { key: "magatama", label: "マガタマ" },
+  { key: "tsurugi", label: "ツルギ" },
+  { key: "shinKyomei", label: "真共鳴" },
+  { key: "kyomei", label: "共鳴" },
+];
+const raidOf = (m, rid) => (m?.raids?.[rid]) || EMPTY;
+
+const raidState = (r) => {
+  const t = dateKey(new Date());
+  if (t < r.start) return { cls: "soon", txt: `開始まで ${daysBetween(t, r.start)}日` };
+  if (t > r.end) return { cls: "done", txt: "終了" };
+  const left = daysBetween(t, r.end);
+  return { cls: "live", txt: left === 0 ? "最終日" : `残り ${left}日` };
+};
+
+/* ===================== スタイル ===================== */
+
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=DotGothic16&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap');
+
+.gr {
+  --bg: #131120; --surface: #1d1a2c; --surface-2: #262238;
+  --line: #34304b; --line-soft: #2b2740;
+  --gold: #f0b341; --violet: #8b7ff0; --mint: #4fd1a1; --rose: #e86a8a;
+  --text: #ece9f6; --muted: #948daf;
+  --disp: 'DotGothic16', sans-serif;
+  --body: 'Zen Kaku Gothic New', 'Hiragino Kaku Gothic ProN', sans-serif;
+  min-height: 100vh;
+  background: radial-gradient(ellipse 90% 40% at 50% -10%, rgba(139,127,240,.13), transparent), var(--bg);
+  color: var(--text); font-family: var(--body); -webkit-font-smoothing: antialiased;
+}
+.gr *, .gr *::before, .gr *::after { box-sizing: border-box; }
+.gr h1,.gr h2,.gr h3,.gr p,.gr ul { margin: 0; padding: 0; }
+.gr li { list-style: none; }
+.gr button { font-family: var(--body); cursor: pointer; }
+.gr button:focus-visible, .gr input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+.gr-wrap { max-width: 1040px; margin: 0 auto; padding: 0 14px 90px; }
+
+.gr-top {
+  position: sticky; top: 0; z-index: 20;
+  background: rgba(19,17,32,.93); backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line-soft); padding: 11px 0 10px; margin-bottom: 16px;
+}
+.gr-top { position: sticky; }
+.gr-top:has(.gr-account) { z-index: 30; }
+.gr-top-in { max-width: 1040px; margin: 0 auto; padding: 0 14px; display: flex; align-items: center; gap: 10px; }
+.gr-logo { font-family: var(--disp); font-size: 16px; color: var(--gold); letter-spacing: .07em; }
+.gr-logo small { display: block; font-size: 10px; color: var(--muted); letter-spacing: .13em; margin-top: 2px; }
+.gr-top-r { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.gr-avatar {
+  width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+  background: var(--surface-2); border: 1px solid var(--line);
+  font-family: var(--disp); font-size: 12px; color: var(--gold); flex-shrink: 0;
+}
+
+.gr-tabs { display: flex; gap: 6px; margin-bottom: 16px; }
+.gr-tab {
+  flex: 1; background: var(--surface); border: 1px solid var(--line); color: var(--muted);
+  border-radius: 10px; padding: 10px 6px; font-size: 13px; font-weight: 700;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.gr-tab[aria-current="page"] { color: var(--gold); border-color: rgba(240,179,65,.45); background: var(--surface-2); }
+.gr-tab:hover { color: var(--text); }
+
+.gr-cols { display: grid; gap: 16px; }
+.gr-cols > * { min-width: 0; } /* 中身が広くても画面幅を超えないようにする */
+@media (min-width: 900px) { .gr-cols.split { grid-template-columns: 372px 1fr; align-items: start; } }
+
+.gr-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.gr-panel + .gr-panel { margin-top: 14px; }
+.gr-ttl {
+  font-family: var(--disp); font-size: 13px; letter-spacing: .12em; color: var(--muted);
+  margin-bottom: 12px; display: flex; align-items: center; gap: 10px;
+}
+.gr-ttl .sp { margin-left: auto; }
+
+/* --- 開催バー --- */
+.gr-evbar {
+  display: flex; align-items: center; gap: 11px; flex-wrap: wrap;
+  background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--gold);
+  border-radius: 12px; padding: 12px 15px; margin-bottom: 16px;
+}
+.gr-evname { font-family: var(--disp); font-size: 16px; letter-spacing: .04em; }
+.gr-evdate { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.gr-state { font-family: var(--disp); font-size: 11.5px; padding: 4px 11px; border-radius: 999px; }
+.gr-state.live { background: rgba(240,179,65,.16); color: var(--gold); border: 1px solid rgba(240,179,65,.4); }
+.gr-state.soon { background: rgba(139,127,240,.16); color: var(--violet); border: 1px solid rgba(139,127,240,.4); }
+.gr-state.done { background: rgba(148,141,175,.12); color: var(--muted); border: 1px solid var(--line); }
+.gr-evbar .gr-state { margin-left: auto; }
+
+/* --- 開催リスト --- */
+.gr-evlist li + li { margin-top: 8px; }
+.gr-evcard {
+  width: 100%; text-align: left; display: flex; align-items: center; gap: 11px; flex-wrap: wrap;
+  background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 11px;
+  padding: 12px 14px; color: var(--text); transition: border-color .15s;
+}
+.gr-evcard:hover { border-color: var(--muted); }
+.gr-evcard[aria-current="true"] { border-color: var(--gold); background: rgba(240,179,65,.07); }
+.gr-evcard .nm { font-family: var(--disp); font-size: 14px; }
+.gr-evcard .dt { font-size: 11px; color: var(--muted); margin-top: 3px; }
+
+/* --- フォーム --- */
+.gr-lead { font-size: 12.5px; color: var(--muted); line-height: 1.8; margin-bottom: 14px; }
+.gr-field { display: block; margin-bottom: 12px; }
+.gr-field span { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
+.gr-field input {
+  width: 100%; background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px;
+  padding: 10px 12px; color: var(--text); font-family: var(--body); font-size: 14px;
+}
+.gr-field input:focus { outline: 2px solid var(--violet); outline-offset: 1px; border-color: transparent; }
+.gr-field-row { display: flex; gap: 10px; }
+.gr-field-row .gr-field { flex: 1; }
+
+/* --- カレンダー --- */
+.gr-cal-head { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+.gr-cal-month { font-family: var(--disp); font-size: 17px; letter-spacing: .05em; }
+.gr-nav {
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
+  border-radius: 8px; width: 30px; height: 30px; font-size: 14px; line-height: 1;
+}
+.gr-nav:hover { border-color: var(--muted); }
+.gr-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.gr-wd { text-align: center; font-size: 11px; color: var(--muted); padding: 4px 0; }
+.gr-wd.sun { color: var(--rose); } .gr-wd.sat { color: var(--violet); }
+.gr-day {
+  position: relative; aspect-ratio: 1/1; min-height: 40px;
+  background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 9px;
+  color: var(--text); display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 2px; font-size: 13px; padding: 2px; transition: border-color .15s;
+}
+.gr-day.blank { background: transparent; border-color: transparent; pointer-events: none; }
+.gr-day.out { opacity: .2; background: transparent; cursor: not-allowed; }
+.gr-day.today { border-color: var(--violet); }
+.gr-day[aria-pressed="true"] { border-color: var(--gold); background: rgba(240,179,65,.1); }
+.gr-day:hover:not(.blank):not(.out) { border-color: var(--muted); }
+.gr-day .n { font-family: var(--disp); line-height: 1; }
+.gr-day .cnt {
+  font-size: 9.5px; font-family: var(--disp); line-height: 1; padding: 1px 4px;
+  border-radius: 4px; background: rgba(139,127,240,.18); color: var(--violet);
+}
+.gr-day .cnt.hot { background: rgba(240,179,65,.2); color: var(--gold); }
+
+/* --- 時間帯 --- */
+.gr-slotwrap { touch-action: none; user-select: none; -webkit-user-select: none; }
+.gr-slot { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.gr-slot-time {
+  font-family: var(--disp); font-size: 11.5px; color: var(--muted); width: 42px;
+  flex-shrink: 0; font-variant-numeric: tabular-nums;
+}
+.gr-slot-time.hour { color: var(--text); }
+.gr-slot-me {
+  width: 34px; height: 26px; flex-shrink: 0; border-radius: 7px;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--muted);
+  font-size: 13px; font-weight: 700; line-height: 1; display: grid; place-items: center;
+}
+.gr-slot-me.on { background: var(--mint); border-color: var(--mint); color: #0d2b21; }
+.gr-slot-bar {
+  position: relative; flex: 1; min-width: 0; height: 26px; background: var(--surface-2);
+  border: 1px solid var(--line-soft); border-radius: 7px; overflow: hidden;
+}
+.gr-slot-fill {
+  position: absolute; inset: 0 auto 0 0; transition: width .2s;
+  background: linear-gradient(90deg, rgba(139,127,240,.35), rgba(139,127,240,.7));
+}
+button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inherit; font: inherit; }
+.gr-slot-bar:hover { border-color: var(--muted); }
+.gr-slot-bar[aria-expanded="true"] { border-color: var(--violet); }
+.gr-slot-bar.best { border-color: var(--gold); }
+.gr-slot-bar.best .gr-slot-fill { background: linear-gradient(90deg, rgba(240,179,65,.4), rgba(240,179,65,.8)); }
+.gr-slot-names {
+  position: relative; height: 100%; display: flex; align-items: center; padding: 0 9px;
+  font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.gr-slot-num {
+  font-family: var(--disp); font-size: 12px; width: 40px; flex-shrink: 0; text-align: right;
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.gr-slot-num.best { color: var(--gold); }
+
+.gr-slot-detail {
+  margin: 3px 48px 9px 92px; padding: 10px 12px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px;
+}
+.gr-slot-detail .hd { font-family: var(--disp); font-size: 12px; color: var(--text); margin-bottom: 8px; }
+.gr-slot-detail .sub { font-size: 11px; color: var(--muted); margin: 10px 0 6px; }
+.gr-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.gr-chip {
+  font-size: 11.5px; padding: 3px 9px; border-radius: 999px;
+  background: rgba(139,127,240,.18); border: 1px solid rgba(139,127,240,.4); color: var(--text);
+}
+.gr-chip.self { border-color: var(--gold); color: var(--gold); }
+.gr-chip.off { background: transparent; border-color: var(--line); color: var(--muted); }
+@media (max-width: 520px) { .gr-slot-detail { margin-left: 0; margin-right: 0; } }
+
+.gr-best {
+  background: linear-gradient(135deg, rgba(240,179,65,.14), rgba(139,127,240,.1));
+  border: 1px solid rgba(240,179,65,.35); border-radius: 12px; padding: 13px 15px;
+  margin-bottom: 14px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+}
+.gr-best-lb { font-size: 11px; color: var(--muted); letter-spacing: .1em; }
+.gr-best-tm { font-family: var(--disp); font-size: 23px; color: var(--gold); line-height: 1.15; }
+.gr-best-n { margin-left: auto; text-align: right; font-size: 11.5px; color: var(--muted); }
+.gr-best-n b { font-family: var(--disp); font-size: 20px; color: var(--text); }
+
+/* --- 在庫 --- */
+.gr-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.gr-inbox { min-width: 0; display: block; }
+.gr-inbox span { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
+.gr-numin {
+  width: 100%; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px;
+  color: var(--gold); font-family: var(--disp); font-size: 28px; line-height: 1.15;
+  padding: 8px 12px; text-align: right; font-variant-numeric: tabular-nums;
+}
+.gr-numin:focus { outline: 2px solid var(--violet); outline-offset: 1px; border-color: transparent; }
+
+.gr-tblwrap { overflow-x: auto; margin: 0 -4px; }
+.gr-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.gr-tbl th {
+  text-align: left; font-size: 10.5px; color: var(--muted); font-weight: 400;
+  letter-spacing: .06em; padding: 0 8px 7px; border-bottom: 1px solid var(--line);
+}
+.gr-tbl td { padding: 9px 8px; border-bottom: 1px solid var(--line-soft); }
+.gr-tbl tr.me td { background: rgba(139,127,240,.07); }
+.gr-tbl .num { font-family: var(--disp); text-align: right; font-variant-numeric: tabular-nums; }
+.gr-tbl .num.zero { color: var(--muted); }
+.gr-tbl tfoot td {
+  border-top: 1px solid var(--line); border-bottom: none; padding-top: 11px;
+  font-size: 12.5px; color: var(--muted);
+}
+.gr-tbl tfoot .num { font-size: 16px; color: var(--gold); }
+.gr-tbl th, .gr-tbl .num { white-space: nowrap; }
+.gr-tbl td:first-child { word-break: break-all; }
+@media (max-width: 520px) {
+  .gr-tbl { font-size: 12px; }
+  .gr-tbl th, .gr-tbl td { padding-left: 4px; padding-right: 4px; }
+  .gr-tbl tfoot .num { font-size: 13px; }
+  .gr-panel { padding: 14px 12px; }
+}
+
+/* --- 共通 --- */
+.gr-btn {
+  border-radius: 9px; padding: 8px 13px; font-size: 13px; font-weight: 700;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
+  transition: filter .15s, transform .07s;
+}
+.gr-btn:hover:not(:disabled) { filter: brightness(1.25); }
+.gr-btn:active:not(:disabled) { transform: translateY(1px); }
+.gr-btn:disabled { opacity: .35; cursor: not-allowed; }
+.gr-btn.gold { background: var(--gold); border-color: var(--gold); color: #241a05; }
+.gr-btn.sm { padding: 5px 10px; font-size: 12px; }
+.gr-btn.danger { color: var(--rose); border-color: rgba(232,106,138,.35); background: transparent; }
+.gr-btnrow { display: flex; flex-wrap: wrap; gap: 7px; }
+
+.gr-hint { font-size: 11.5px; color: var(--muted); line-height: 1.8; margin-top: 12px; }
+.gr-hint b { color: var(--text); font-family: var(--disp); }
+.gr-empty {
+  text-align: center; color: var(--muted); font-size: 12.5px; line-height: 1.9;
+  padding: 28px 14px; border: 1px dashed var(--line); border-radius: 11px;
+}
+.gr-empty .pix { font-family: var(--disp); color: var(--text); font-size: 13px; margin-bottom: 5px; }
+.gr-err { color: var(--rose); font-size: 12px; margin-bottom: 10px; }
+.gr-foot { text-align: center; font-size: 10.5px; color: var(--muted); margin-top: 26px; line-height: 1.9; }
+
+.gr-gate { max-width: 380px; margin: 12vh auto 0; padding: 0 16px; text-align: center; }
+.gr-gate h2 { font-family: var(--disp); font-size: 19px; color: var(--gold); margin-bottom: 8px; letter-spacing: .06em; }
+.gr-gate p { font-size: 12.5px; color: var(--muted); line-height: 1.8; margin-bottom: 18px; }
+.gr-gate input {
+  width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px 14px; color: var(--text); font-size: 15px; font-family: var(--body);
+  text-align: center; margin-bottom: 10px;
+}
+.gr-gate input:focus { outline: 2px solid var(--violet); outline-offset: 1px; border-color: transparent; }
+.gr-gate .gr-btn { width: 100%; padding: 12px; font-size: 15px; }
+
+.gr-namelist { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-bottom: 10px; }
+.gr-nametag {
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--muted);
+  border-radius: 999px; padding: 5px 12px; font-size: 12px;
+}
+.gr-nametag.on { border-color: var(--gold); color: var(--gold); }
+
+.gr-account {
+  position: absolute; left: 0; right: 0; top: 100%;
+  background: rgba(19,17,32,.98); border-bottom: 1px solid var(--line);
+  padding: 14px; backdrop-filter: blur(8px);
+}
+.gr-acc-in { max-width: 1040px; margin: 0 auto; }
+.gr-acc-name { font-family: var(--disp); font-size: 15px; margin-bottom: 6px; }
+.gr-acc-lead { font-size: 11.5px; color: var(--muted); line-height: 1.8; margin-bottom: 10px; }
+.gr-gm {
+  display: inline-block; margin-left: 7px; font-family: var(--disp); font-size: 10px;
+  padding: 2px 8px; border-radius: 999px; vertical-align: middle;
+  background: rgba(240,179,65,.16); color: var(--gold); border: 1px solid rgba(240,179,65,.4);
+}
+.gr-gm.sm { font-size: 9px; padding: 1px 6px; margin-left: 5px; }
+
+.gr-check {
+  display: flex; align-items: flex-start; gap: 8px; text-align: left;
+  font-size: 12px; color: var(--muted); margin-bottom: 12px; cursor: pointer;
+}
+.gr-check input { width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--gold); flex-shrink: 0; }
+
+.gr-xbtn {
+  width: 24px; height: 24px; border-radius: 6px; line-height: 1;
+  background: transparent; border: 1px solid var(--line); color: var(--muted); font-size: 13px;
+}
+.gr-xbtn:hover { color: var(--rose); border-color: rgba(232,106,138,.45); }
+.gr-confirm { display: inline-flex; gap: 5px; }
+
+.gr-narrow { max-width: 480px; margin: 0 auto; }
+
+@media (prefers-reduced-motion: reduce) { .gr * { transition: none !important; } }
+`;
+
+/* ===================== サーバーとのやりとり ===================== */
+
+const token = {
+  get: () => localStorage.getItem(TOKEN_KEY),
+  set: (v) => localStorage.setItem(TOKEN_KEY, v),
+  clear: () => localStorage.removeItem(TOKEN_KEY),
+};
+
+async function api(path, { method = "GET", body } = {}) {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token.get() ? { Authorization: `Bearer ${token.get()}` } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "通信に失敗しました");
+  return data;
+}
+
+const fetchState = () => api("/state");
+const putRaid = (r) => api(`/raids/${r.id}`, { method: "PUT", body: r });
+const deleteRaid = (id) => api(`/raids/${id}`, { method: "DELETE" });
+const putMyRaid = (raidId, patch) => api(`/me/raids/${raidId}`, { method: "PUT", body: patch });
+const deleteMember = (id) => api(`/members/${id}`, { method: "DELETE" });
+
+/* ===================== 入口 ===================== */
+
+function Gate({ members, onEnter, onCreate }) {
+  const [name, setName] = useState("");
+  const [pin, setPin] = useState("");
+  const [pin2, setPin2] = useState("");
+  const [asGM, setAsGM] = useState(false);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const trimmed = name.trim();
+  const found = members.find((m) => m.name === trimmed);
+  const isNew = !!trimmed && !found;
+  const needPin = found?.isGM;
+
+  const submit = async () => {
+    setErr("");
+    if (!trimmed) return setErr("名前を入力してください");
+    setBusy(true);
+    let msg = null;
+    if (found) {
+      msg = await onEnter(found, needPin ? pin : null);
+    } else {
+      if (asGM) {
+        if (pin.length < 4) { setBusy(false); return setErr("合言葉は4文字以上にしてください"); }
+        if (pin !== pin2) { setBusy(false); return setErr("合言葉が一致しません"); }
+      }
+      msg = await onCreate(trimmed, asGM ? pin : null);
+    }
+    if (msg) setErr(msg);
+    setBusy(false);
+  };
+
+  const gmExists = members.some((m) => m.isGM);
+
+  return (
+    <div className="gr">
+      <style>{CSS}</style>
+      <div className="gr-gate">
+        <h2>RAID SYNC</h2>
+        <p>
+          ギルドで共鳴の時間を合わせるためのアプリです。<br />
+          名前を入れるだけで、どの端末からでも同じアカウントに入れます。
+        </p>
+
+        {err && <div className="gr-err" style={{ textAlign: "left" }}>⚠ {err}</div>}
+
+        {members.length > 0 && (
+          <div className="gr-namelist">
+            {members.map((m) => (
+              <button
+                key={m.id}
+                className={`gr-nametag ${trimmed === m.name ? "on" : ""}`}
+                onClick={() => { setName(m.name); setErr(""); }}
+              >{m.name}{m.isGM && " ★"}</button>
+            ))}
+          </div>
+        )}
+
+        <input
+          value={name}
+          onChange={(e) => { setName(e.target.value); setErr(""); }}
+          onKeyDown={(e) => e.key === "Enter" && !needPin && !asGM && submit()}
+          placeholder="ゲーム内の名前" maxLength={16} aria-label="名前" autoComplete="off"
+        />
+
+        {needPin && (
+          <input
+            type="password" value={pin} onChange={(e) => setPin(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && submit()}
+            placeholder="ギルドマスターの合言葉" aria-label="合言葉" autoComplete="off"
+          />
+        )}
+
+        {isNew && (
+          <>
+            <label className="gr-check">
+              <input type="checkbox" checked={asGM} onChange={(e) => setAsGM(e.target.checked)} />
+              <span>ギルドマスターとして登録する{gmExists && "（登録済みのマスターがいます）"}</span>
+            </label>
+            {asGM && (
+              <>
+                <input
+                  type="password" value={pin} onChange={(e) => setPin(e.target.value)}
+                  placeholder="合言葉（4文字以上）" aria-label="合言葉" autoComplete="off"
+                />
+                <input
+                  type="password" value={pin2} onChange={(e) => setPin2(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && submit()}
+                  placeholder="合言葉をもう一度" aria-label="合言葉の確認" autoComplete="off"
+                />
+              </>
+            )}
+          </>
+        )}
+
+        <button className="gr-btn gold" disabled={busy || !trimmed} onClick={submit}>
+          {busy ? "処理中…" : isNew ? "この名前で始める" : "入る"}
+        </button>
+
+        <p style={{ marginTop: 16, fontSize: 11 }}>
+          名前と入力内容は、同じリンクを開いたギルドメンバー全員に見えます。<br />
+          メンバーの削除ができるのはギルドマスターだけです。
+        </p>
+      </div>
+    </div>
+  );
+}
+
+
+function RaidForm({ initial, onSave, onCancel }) {
+  const [name, setName] = useState(initial?.name || "");
+  const [start, setStart] = useState(initial?.start || dateKey(new Date()));
+  const [end, setEnd] = useState(initial?.end || dateKey(new Date(Date.now() + 6 * 86400000)));
+  const [err, setErr] = useState("");
+
+  const submit = () => {
+    if (!start || !end) return setErr("開催期間を入力してください");
+    if (end < start) return setErr("終了日は開始日より後にしてください");
+    if (daysBetween(start, end) > 30) return setErr("期間が長すぎます。31日以内で設定してください");
+    setErr("");
+    onSave({ name: name.trim() || "レイドバトル", start, end });
+  };
+
+  return (
+    <section className="gr-panel gr-narrow">
+      <div className="gr-ttl">▸ {initial ? "開催内容を編集" : "新しいレイドを登録"}</div>
+      <p className="gr-lead">
+        開催期間を決めると、その範囲のなかだけで共鳴の日程を調整できます。<br />
+        予定と在庫はこの開催だけのものとして記録され、次の開催には持ち越されません。
+      </p>
+      {err && <div className="gr-err">⚠ {err}</div>}
+
+      <label className="gr-field">
+        <span>レイド名</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="例：オロチ討伐" maxLength={24} />
+      </label>
+      <div className="gr-field-row">
+        <label className="gr-field"><span>開始日</span>
+          <input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+        <label className="gr-field"><span>終了日</span>
+          <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+      </div>
+
+      <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
+        {onCancel && <button className="gr-btn" onClick={onCancel}>キャンセル</button>}
+        <button className="gr-btn gold" onClick={submit}>{initial ? "変更を保存" : "この期間で始める"}</button>
+      </div>
+      <div className="gr-hint">登録した開催はギルド全員に共有されます。<b>1週間ほど</b>が目安です。</div>
+    </section>
+  );
+}
+
+function RaidList({ raids, currentId, members, onPick, onNew, onEdit, onDelete }) {
+  return (
+    <section className="gr-panel gr-narrow">
+      <div className="gr-ttl">
+        ▸ レイド開催
+        <button className="gr-btn sm gold sp" onClick={onNew}>＋ 新しい開催</button>
+      </div>
+
+      {raids.length === 0 ? (
+        <div className="gr-empty">
+          <div className="pix">まだ開催がありません</div>
+          「＋ 新しい開催」からレイドの期間を登録してください
+        </div>
+      ) : (
+        <ul className="gr-evlist">
+          {raids.map((r) => {
+            const s = raidState(r);
+            const joined = members.filter((m) => Object.keys(raidOf(m, r.id).avail).length).length;
+            return (
+              <li key={r.id}>
+                <button className="gr-evcard" aria-current={r.id === currentId} onClick={() => onPick(r.id)}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="nm">{r.name}</div>
+                    <div className="dt">
+                      {mdw(r.start)} 〜 {mdw(r.end)}・全{daysBetween(r.start, r.end) + 1}日
+                      {joined > 0 && `・${joined}人が入力済み`}
+                    </div>
+                  </div>
+                  <span className={`gr-state ${s.cls}`}>{s.txt}</span>
+                </button>
+                {r.id === currentId && (
+                  <div className="gr-btnrow" style={{ marginTop: 7, justifyContent: "flex-end" }}>
+                    <button className="gr-btn sm" onClick={() => onEdit(r)}>期間を編集</button>
+                    <button className="gr-btn sm danger" onClick={() => onDelete(r)}>この開催を削除</button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <div className="gr-hint">
+        開催を選ぶと、その回の日程と在庫に切り替わります。<b>前回の入力は混ざりません</b>。
+      </div>
+    </section>
+  );
+}
+
+/* ===================== カレンダー ===================== */
+
+function Calendar({ raid, cursor, setCursor, selected, onSelect, countsByDate, memberTotal }) {
+  const y = cursor.getFullYear(), m = cursor.getMonth();
+  const days = new Date(y, m + 1, 0).getDate();
+  const lead = new Date(y, m, 1).getDay();
+  const todayK = dateKey(new Date());
+
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push(null);
+  for (let d = 1; d <= days; d++) cells.push(new Date(y, m, d));
+
+  const jump = () => {
+    const s = parseKey(raid.start);
+    setCursor(new Date(s.getFullYear(), s.getMonth(), 1));
+    onSelect(todayK >= raid.start && todayK <= raid.end ? todayK : raid.start);
+  };
+
+  return (
+    <section className="gr-panel">
+      <div className="gr-cal-head">
+        <button className="gr-nav" onClick={() => setCursor(new Date(y, m - 1, 1))} aria-label="前の月">‹</button>
+        <div className="gr-cal-month">{y}.{String(m + 1).padStart(2, "0")}</div>
+        <button className="gr-nav" onClick={() => setCursor(new Date(y, m + 1, 1))} aria-label="次の月">›</button>
+        <button className="gr-btn sm" style={{ marginLeft: "auto" }} onClick={jump}>開催期間へ</button>
+      </div>
+
+      <div className="gr-grid" style={{ marginBottom: 4 }}>
+        {WD.map((w, i) => <div key={w} className={`gr-wd ${i === 0 ? "sun" : i === 6 ? "sat" : ""}`}>{w}</div>)}
+      </div>
+
+      <div className="gr-grid">
+        {cells.map((d, i) => {
+          if (!d) return <div key={`b${i}`} className="gr-day blank" />;
+          const k = dateKey(d);
+          const inRange = k >= raid.start && k <= raid.end;
+          const count = countsByDate[k] || 0;
+          return (
+            <button
+              key={k} disabled={!inRange}
+              className={`gr-day ${inRange ? "" : "out"} ${k === todayK ? "today" : ""}`}
+              aria-pressed={k === selected} onClick={() => onSelect(k)}
+            >
+              <span className="n">{d.getDate()}</span>
+              {inRange && count > 0 && (
+                <span className={`cnt ${memberTotal > 0 && count >= memberTotal * 0.6 ? "hot" : ""}`}>{count}</span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="gr-hint">選べるのは<b>開催期間中の日</b>だけです。数字はその日に1枠でも参加できる人数です。</div>
+    </section>
+  );
+}
+
+/* ===================== 時間帯調整 ===================== */
+
+function DayPlanner({ raidId, dateK, members, me, onToggleSlots }) {
+  const [showAll, setShowAll] = useState(false);
+  const [openSlot, setOpenSlot] = useState(null); // 名前を広げて見ている時間帯
+  const drag = useRef(null);
+
+  useEffect(() => { setOpenSlot(null); }, [dateK]);
+
+  const mySlots = useMemo(
+    () => new Set(raidOf(me, raidId).avail[dateK] || []),
+    [me, raidId, dateK]
+  );
+
+  const perSlot = useMemo(() => {
+    const arr = Array.from({ length: SLOTS_PER_DAY }, () => []);
+    for (const m of members) {
+      for (const s of raidOf(m, raidId).avail[dateK] || []) {
+        if (arr[s]) arr[s].push(m.name);
+      }
+    }
+    return arr;
+  }, [members, raidId, dateK]);
+
+  const max = Math.max(0, ...perSlot.map((a) => a.length));
+  const idx = [];
+  for (let i = showAll ? 0 : NIGHT_FROM; i < SLOTS_PER_DAY; i++) idx.push(i);
+
+  const apply = (i) => {
+    const d = drag.current;
+    if (!d || d.touched.has(i)) return;
+    d.touched.add(i);
+    onToggleSlots(dateK, [i], d.mode === "add");
+  };
+  const start = (i) => {
+    drag.current = { mode: mySlots.has(i) ? "remove" : "add", touched: new Set() };
+    apply(i);
+  };
+
+  useEffect(() => {
+    const up = () => { drag.current = null; };
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => { window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
+  }, []);
+
+  // 最多人数が続く区間のうち、いちばん長いものを表示
+  let bestLabel = null;
+  if (max > 0) {
+    let bs = -1, bl = 0, cs = -1;
+    for (let i = 0; i <= SLOTS_PER_DAY; i++) {
+      if (i < SLOTS_PER_DAY && perSlot[i].length === max) { if (cs < 0) cs = i; }
+      else if (cs >= 0) { if (i - cs > bl) { bl = i - cs; bs = cs; } cs = -1; }
+    }
+    bestLabel = `${slotLabel(bs)} 〜 ${slotEnd(bs + bl - 1)}`;
+  }
+
+  return (
+    <section className="gr-panel">
+      <div className="gr-ttl">
+        ▸ {mdw(dateK)} の調整
+        <button className="gr-btn sm sp" onClick={() => setShowAll((v) => !v)}>{showAll ? "夜だけ表示" : "全時間帯"}</button>
+      </div>
+
+      {max > 0 ? (
+        <div className="gr-best">
+          <div>
+            <div className="gr-best-lb">いちばん集まる時間</div>
+            <div className="gr-best-tm">{bestLabel}</div>
+          </div>
+          <div className="gr-best-n"><b>{max}</b> / {members.length}人<br />参加可能</div>
+        </div>
+      ) : (
+        <div className="gr-empty" style={{ marginBottom: 14 }}>
+          <div className="pix">この日はまだ誰も未入力</div>
+          左のボタンをなぞって、参加できる時間を選んでください
+        </div>
+      )}
+
+      <div className="gr-slotwrap">
+        {idx.map((i) => {
+          const names = perSlot[i];
+          const on = mySlots.has(i);
+          const best = max > 0 && names.length === max;
+          const pct = members.length ? (names.length / members.length) * 100 : 0;
+          const open = openSlot === i;
+          const absent = members.filter((m) => !names.includes(m.name));
+          return (
+            <div key={i}>
+              <div className="gr-slot">
+                <span className={`gr-slot-time ${i % 2 === 0 ? "hour" : ""}`}>{i % 2 === 0 ? slotLabel(i) : ""}</span>
+                <button
+                  className={`gr-slot-me ${on ? "on" : ""}`} aria-pressed={on}
+                  aria-label={`${slotLabel(i)} 自分の参加可否`}
+                  onPointerDown={(e) => { e.preventDefault(); start(i); }}
+                  onPointerEnter={() => drag.current && apply(i)}
+                >{on ? "✓" : "＋"}</button>
+                <button
+                  className={`gr-slot-bar ${best ? "best" : ""}`} aria-expanded={open}
+                  aria-label={`${slotLabel(i)}〜${slotEnd(i)} の参加者を表示`}
+                  onClick={() => setOpenSlot(open ? null : i)}
+                >
+                  <span className="gr-slot-fill" style={{ width: `${pct}%` }} />
+                  <span className="gr-slot-names">{names.join("・")}</span>
+                </button>
+                <span className={`gr-slot-num ${best ? "best" : ""}`}>{names.length ? `${names.length}人` : ""}</span>
+              </div>
+              {open && (
+                <div className="gr-slot-detail">
+                  <div className="hd">{slotLabel(i)} 〜 {slotEnd(i)}　参加できる人 {names.length} / {members.length}人</div>
+                  {names.length ? (
+                    <div className="gr-chips">
+                      {names.map((n) => <span key={n} className={`gr-chip ${n === me.name ? "self" : ""}`}>{n}</span>)}
+                    </div>
+                  ) : (
+                    <div className="sub" style={{ margin: 0 }}>まだ誰もいません</div>
+                  )}
+                  {absent.length > 0 && (
+                    <>
+                      <div className="sub">この時間に入れていない人（{absent.length}人）</div>
+                      <div className="gr-chips">
+                        {absent.map((m) => <span key={m.id} className="gr-chip off">{m.name}</span>)}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="gr-btnrow" style={{ marginTop: 12 }}>
+        <button className="gr-btn sm" onClick={() => onToggleSlots(dateK, idx, true)}>表示中をすべて可</button>
+        <button className="gr-btn sm" onClick={() => onToggleSlots(dateK, Array.from({ length: SLOTS_PER_DAY }, (_, i) => i), false)}>この日の選択を解除</button>
+      </div>
+
+      <div className="gr-hint">
+        ボタンを<b>押したまま上下になぞる</b>とまとめて選べます。30分単位＝共鳴1回分です。<br />
+        バーを<b>タップ</b>すると、その時間に参加できる人を全員表示します。
+      </div>
+    </section>
+  );
+}
+
+/* ===================== 在庫 ===================== */
+
+function NumBox({ label, value, onCommit }) {
+  const [draft, setDraft] = useState(null);
+  const commit = () => {
+    if (draft !== null && draft !== "") onCommit(Math.max(0, Number(draft) || 0));
+    setDraft(null);
+  };
+  return (
+    <label className="gr-inbox"><span>{label}</span>
+      <input className="gr-numin" type="number" inputMode="numeric" min="0"
+        value={draft ?? (value || 0)}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onBlur={commit} />
+    </label>
+  );
+}
+
+function Items({ raidId, me, members, onPatch, onRemoveMember }) {
+  const [confirmId, setConfirmId] = useState(null);
+  const mine = raidOf(me, raidId);
+  const isGM = !!me.isGM;
+
+  const totals = Object.fromEntries(ITEMS.map(({ key }) => [
+    key, members.reduce((a, m) => a + (Number(raidOf(m, raidId)[key]) || 0), 0),
+  ]));
+
+  return (
+    <>
+      <section className="gr-panel">
+        <div className="gr-ttl">▸ 自分の在庫</div>
+        <div className="gr-inputs">
+          {ITEMS.map(({ key, label }) => (
+            <NumBox key={key} label={label} value={mine[key]} onCommit={(v) => onPatch({ [key]: v })} />
+          ))}
+        </div>
+        <div className="gr-hint">打ち替えるとギルドの一覧に反映されます。この開催だけの記録です。</div>
+      </section>
+
+      <section className="gr-panel">
+        <div className="gr-ttl">▸ ギルドの在庫
+          <span className="sp" style={{ fontFamily: "var(--body)", fontSize: 11 }}>{members.length}人</span>
+        </div>
+        <div className="gr-tblwrap">
+          <table className="gr-tbl">
+            <thead>
+              <tr>
+                <th>メンバー</th>
+                {ITEMS.map(({ key, label }) => (
+                  <th key={key} style={{ textAlign: "right" }}>{label}</th>
+                ))}
+                {isGM && <th style={{ width: 34 }} aria-label="削除" />}
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((m) => {
+                const r = raidOf(m, raidId);
+                const self = m.id === me.id;
+                return (
+                  <tr key={m.id} className={self ? "me" : ""}>
+                    <td>
+                      {m.name}{self && "（自分）"}
+                      {m.isGM && <span className="gr-gm sm">マスター</span>}
+                    </td>
+                    {ITEMS.map(({ key }) => (
+                      <td key={key} className={`num ${!r[key] ? "zero" : ""}`}>{fmtNum(r[key])}</td>
+                    ))}
+                    {isGM && (
+                      <td style={{ textAlign: "right" }}>
+                        {!self && (
+                          confirmId === m.id ? (
+                            <span className="gr-confirm">
+                              <button className="gr-btn sm danger" onClick={() => { onRemoveMember(m); setConfirmId(null); }}>削除</button>
+                              <button className="gr-btn sm" onClick={() => setConfirmId(null)}>やめる</button>
+                            </span>
+                          ) : (
+                            <button className="gr-xbtn" onClick={() => setConfirmId(m.id)} aria-label={`${m.name}を削除`}>×</button>
+                          )
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>ギルド合計</td>
+                {ITEMS.map(({ key }) => (
+                  <td key={key} className="num">{fmtNum(totals[key])}</td>
+                ))}
+                {isGM && <td />}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        {isGM && (
+          <div className="gr-hint">
+            ×を押すとメンバーを削除できます。<b>この操作は取り消せません</b>。削除するとそのメンバーの予定と在庫も消えます。
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+/* ===================== 本体 ===================== */
+
+export default function RaidSync() {
+  const [meId, setMeId] = useState(null);
+  const [members, setMembers] = useState([]);
+  const [raids, setRaids] = useState([]);
+  const [raidId, setRaidId] = useState(null);
+  const [editing, setEditing] = useState(null); // null | "new" | raid
+  const [tab, setTab] = useState("schedule");
+  const [cursor, setCursor] = useState(() => { const t = new Date(); return new Date(t.getFullYear(), t.getMonth(), 1); });
+  const [selected, setSelected] = useState(() => dateKey(new Date()));
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [err, setErr] = useState("");
+
+  const me = members.find((m) => m.id === meId) || null;
+  const raid = raids.find((r) => r.id === raidId) || null;
+
+  const refresh = useCallback(async (quiet = false) => {
+    if (!quiet) setBusy(true);
+    try {
+      const { members: ms, raids: rs } = await fetchState();
+      setMembers(ms);
+      setRaids(rs);
+      setErr("");
+    } catch {
+      if (!quiet) setErr("サーバーにつながりませんでした。接続を確認して更新してください。");
+    }
+    if (!quiet) setBusy(false);
+  }, []);
+
+  // 起動時：保存済みのログイン情報で復帰する
+  useEffect(() => {
+    (async () => {
+      const saved = localStorage.getItem(LAST_RAID_KEY);
+      if (saved) setRaidId(saved);
+      const savedMe = localStorage.getItem("raidsync.me");
+      if (token.get() && savedMe) setMeId(savedMe);
+      await refresh();
+      setReady(true);
+    })();
+  }, [refresh]);
+
+  // 他の人の入力を定期的に取り込む
+  useEffect(() => {
+    if (!meId) return;
+    const t = setInterval(() => refresh(true), POLL_MS);
+    const onFocus = () => refresh(true);
+    window.addEventListener("focus", onFocus);
+    return () => { clearInterval(t); window.removeEventListener("focus", onFocus); };
+  }, [meId, refresh]);
+
+  // 開催が未選択、または消えた開催を指していたら直近の開催に寄せる
+  useEffect(() => {
+    if (!raids.length) return;
+    if (!raidId || !raids.some((r) => r.id === raidId)) pickRaid(raids[0].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [raids]);
+
+  // 選択中の日を開催期間内に寄せる
+  useEffect(() => {
+    if (!raid) return;
+    setSelected((cur) => {
+      if (cur >= raid.start && cur <= raid.end) return cur;
+      const t = dateKey(new Date());
+      return t >= raid.start && t <= raid.end ? t : raid.start;
+    });
+    const s = parseKey(raid.start);
+    setCursor((c) => (c.getFullYear() === s.getFullYear() && c.getMonth() === s.getMonth()
+      ? c : new Date(s.getFullYear(), s.getMonth(), 1)));
+  }, [raid]);
+
+  const pickRaid = (id) => {
+    setRaidId(id);
+    localStorage.setItem(LAST_RAID_KEY, id);
+  };
+
+  const signedIn = (res) => {
+    token.set(res.token);
+    localStorage.setItem("raidsync.me", res.member.id);
+    setMembers((prev) => {
+      const rest = prev.filter((m) => m.id !== res.member.id);
+      return [...rest, res.member].sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+    });
+    setMeId(res.member.id);
+  };
+
+  const createAccount = async (name, pin) => {
+    try {
+      signedIn(await api("/register", { method: "POST", body: { name, isGM: !!pin, pin } }));
+      return null;
+    } catch (e) { return e.message; }
+  };
+
+  const enterAs = async (m, pin) => {
+    try {
+      signedIn(await api("/login", { method: "POST", body: { name: m.name, pin } }));
+      return null;
+    } catch (e) { return e.message; }
+  };
+
+  const signOut = async () => {
+    try { await api("/logout", { method: "POST" }); } catch { /* 期限切れなら無視 */ }
+    token.clear();
+    localStorage.removeItem("raidsync.me");
+    setMeId(null);
+    setAccountOpen(false);
+  };
+
+  const removeMember = async (target) => {
+    if (!me?.isGM || target.id === me.id) return;
+    const before = members;
+    setMembers((prev) => prev.filter((x) => x.id !== target.id));
+    try { await deleteMember(target.id); setErr(""); }
+    catch (e) { setMembers(before); setErr(e.message); }
+  };
+
+  const commitRaid = async (data) => {
+    const isNew = editing === "new";
+    const next = isNew ? { id: newId("r_"), ...data } : { ...editing, ...data };
+    const before = raids;
+    setRaids((prev) => {
+      const rest = prev.filter((r) => r.id !== next.id);
+      return [next, ...rest].sort((a, b) => (b.start || "").localeCompare(a.start || ""));
+    });
+    setEditing(null);
+    if (isNew) { pickRaid(next.id); setTab("schedule"); }
+    try { await putRaid(next); setErr(""); }
+    catch (e) { setRaids(before); setErr(e.message); }
+  };
+
+  const dropRaid = async (r) => {
+    const before = raids;
+    setRaids((prev) => prev.filter((x) => x.id !== r.id));
+    if (raidId === r.id) setRaidId(null);
+    try { await deleteRaid(r.id); }
+    catch (e) { setRaids(before); setErr(e.message); }
+  };
+
+  // 自分の開催ごとのデータを更新
+  const patchMyRaid = async (p) => {
+    if (!me || !raidId) return;
+    const cur = raidOf(me, raidId);
+    const merged = { ...cur, ...p };
+    setMembers((prev) => prev.map((m) =>
+      m.id === me.id ? { ...m, raids: { ...(m.raids || {}), [raidId]: merged } } : m));
+    try { await putMyRaid(raidId, p); setErr(""); }
+    catch (e) { setErr(e.message); }
+  };
+
+  const toggleSlots = (dk, slots, on) => {
+    if (!me || !raidId) return;
+    const cur = raidOf(me, raidId);
+    const set = new Set(cur.avail[dk] || []);
+    for (const s of slots) on ? set.add(s) : set.delete(s);
+    const avail = { ...cur.avail };
+    if (set.size) avail[dk] = [...set].sort((a, b) => a - b);
+    else delete avail[dk];
+    patchMyRaid({ avail });
+  };
+
+  const countsByDate = useMemo(() => {
+    const c = {};
+    if (!raidId) return c;
+    for (const m of members) {
+      for (const [k, v] of Object.entries(raidOf(m, raidId).avail)) {
+        if (v.length) c[k] = (c[k] || 0) + 1;
+      }
+    }
+    return c;
+  }, [members, raidId]);
+
+  if (!ready) {
+    return (
+      <div className="gr"><style>{CSS}</style>
+        <div className="gr-wrap" style={{ paddingTop: 40 }}>
+          <div className="gr-empty"><div className="pix">NOW LOADING...</div></div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!meId || !me) {
+    return <Gate members={members} onEnter={enterAs} onCreate={createAccount} />;
+  }
+
+  const noRaid = !raid;
+
+  return (
+    <div className="gr">
+      <style>{CSS}</style>
+
+      <div className="gr-top">
+        <div className="gr-top-in">
+          <div className="gr-logo">RAID SYNC<small>まもダン ギルド共鳴調整</small></div>
+          <div className="gr-top-r">
+            <button className="gr-btn sm" onClick={refresh} disabled={busy}>{busy ? "更新中" : "更新"}</button>
+            <button
+              className="gr-avatar" onClick={() => setAccountOpen((v) => !v)}
+              aria-expanded={accountOpen} aria-label="アカウント"
+            >{me.name.slice(0, 1)}</button>
+          </div>
+        </div>
+
+        {accountOpen && (
+          <div className="gr-account">
+            <div className="gr-acc-in">
+              <div className="gr-acc-name">
+                {me.name}
+                {me.isGM && <span className="gr-gm">ギルドマスター</span>}
+              </div>
+              <p className="gr-acc-lead">
+                別の端末から入るときは、同じ名前を選ぶだけで戻れます。
+                {me.isGM && "マスターとして入るときは合言葉も必要です。"}
+              </p>
+              <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
+                <button className="gr-btn sm" onClick={() => setAccountOpen(false)}>閉じる</button>
+                <button className="gr-btn sm danger" onClick={signOut}>ログアウト</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="gr-wrap">
+        {err && <div className="gr-err">⚠ {err}</div>}
+
+
+        <nav className="gr-tabs">
+          <button className="gr-tab" aria-current={tab === "raids" ? "page" : undefined}
+            onClick={() => { setTab("raids"); setEditing(null); refresh(); }}>開催</button>
+          <button className="gr-tab" aria-current={tab === "schedule" ? "page" : undefined}
+            onClick={() => { setTab("schedule"); refresh(); }}>共鳴の日程</button>
+          <button className="gr-tab" aria-current={tab === "items" ? "page" : undefined}
+            onClick={() => { setTab("items"); refresh(); }}>在庫</button>
+        </nav>
+
+        {editing ? (
+          <RaidForm
+            initial={editing === "new" ? null : editing}
+            onSave={commitRaid}
+            onCancel={() => setEditing(null)}
+          />
+        ) : tab === "raids" ? (
+          <RaidList
+            raids={raids} currentId={raidId} members={members}
+            onPick={(id) => { pickRaid(id); setTab("schedule"); }}
+            onNew={() => setEditing("new")}
+            onEdit={(r) => setEditing(r)}
+            onDelete={dropRaid}
+          />
+        ) : noRaid ? (
+          <div className="gr-panel gr-narrow">
+            <div className="gr-empty">
+              <div className="pix">開催が選ばれていません</div>
+              「開催」タブでレイドを登録すると、日程と在庫を使えます
+            </div>
+            <div className="gr-btnrow" style={{ justifyContent: "center", marginTop: 14 }}>
+              <button className="gr-btn gold" onClick={() => setEditing("new")}>＋ 新しい開催を登録</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="gr-evbar">
+              <div>
+                <div className="gr-evname">{raid.name}</div>
+                <div className="gr-evdate">
+                  {mdw(raid.start)} 〜 {mdw(raid.end)}・全{daysBetween(raid.start, raid.end) + 1}日
+                </div>
+              </div>
+              <span className={`gr-state ${raidState(raid).cls}`}>{raidState(raid).txt}</span>
+              <button className="gr-btn sm" onClick={() => setTab("raids")}>開催を切替</button>
+            </div>
+
+            {tab === "schedule" ? (
+              <div className="gr-cols split">
+                <Calendar
+                  raid={raid} cursor={cursor} setCursor={setCursor}
+                  selected={selected} onSelect={setSelected}
+                  countsByDate={countsByDate} memberTotal={members.length}
+                />
+                <DayPlanner
+                  raidId={raidId} dateK={selected} members={members} me={me}
+                  onToggleSlots={toggleSlots}
+                />
+              </div>
+            ) : (
+              <div className="gr-cols">
+                <Items raidId={raidId} me={me} members={members} onPatch={patchMyRaid} onRemoveMember={removeMember} />
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="gr-foot">
+          開催・予定・在庫は同じリンクを開いたメンバー全員で共有されます。<br />
+          他の人の入力は「更新」を押すと反映されます。
+        </div>
+      </div>
+    </div>
+  );
+}

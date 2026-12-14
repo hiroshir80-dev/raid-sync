@@ -1,0 +1,16 @@
+[Unit]
+Description=RAID SYNC Discord Bot
+After=network-online.target raid-sync.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=piromaru
+WorkingDirectory=/home/piromaru/raid-sync
+Environment=NODE_ENV=production
+ExecStart=/usr/local/bin/node bot/bot.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

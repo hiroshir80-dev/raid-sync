@@ -1,0 +1,231 @@
+import express from "express";
+import Database from "better-sqlite3";
+import crypto from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = process.env.PORT || 8080;
+const DB_PATH = process.env.DB_PATH || path.join(__dirname, "raid-sync.db");
+const WEB_DIR = path.join(__dirname, "..", "web", "dist");
+
+/* ---------- DB ---------- */
+
+const db = new Database(DB_PATH);
+db.pragma("journal_mode = WAL");
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS members (
+  id        TEXT PRIMARY KEY,
+  name      TEXT NOT NULL UNIQUE,
+  is_gm     INTEGER NOT NULL DEFAULT 0,
+  salt      TEXT,
+  pin_hash  TEXT,
+  joined_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS raids (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  start      TEXT NOT NULL,
+  end        TEXT NOT NULL,
+  created_by TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS member_raids (
+  member_id TEXT NOT NULL,
+  raid_id   TEXT NOT NULL,
+  avail     TEXT NOT NULL DEFAULT '{}',
+  magatama  INTEGER NOT NULL DEFAULT 0,
+  tsurugi   INTEGER NOT NULL DEFAULT 0,
+  shin_kyomei INTEGER NOT NULL DEFAULT 0,
+  kyomei    INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (member_id, raid_id),
+  FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE,
+  FOREIGN KEY (raid_id)   REFERENCES raids(id)   ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS tokens (
+  token      TEXT PRIMARY KEY,
+  member_id  TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+);
+`);
+db.pragma("foreign_keys = ON");
+
+// 既存の DB に後から足した列を追加する
+const mrCols = db.prepare("PRAGMA table_info(member_raids)").all().map((c) => c.name);
+for (const col of ["shin_kyomei", "kyomei"]) {
+  if (!mrCols.includes(col)) {
+    db.exec(`ALTER TABLE member_raids ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
+  }
+}
+
+/* ---------- ヘルパー ---------- */
+
+const rand = (n = 16) => crypto.randomBytes(n).toString("hex");
+const hashPin = (pin, salt) =>
+  crypto.createHash("sha256").update(`${salt}:${pin}`).digest("hex");
+const newId = (p) => `${p}${Date.now().toString(36)}${rand(3)}`;
+
+const issueToken = (memberId) => {
+  const token = rand(24);
+  db.prepare("INSERT INTO tokens (token, member_id, created_at) VALUES (?,?,?)")
+    .run(token, memberId, Date.now());
+  return token;
+};
+
+const memberByToken = (token) => {
+  if (!token) return null;
+  const row = db.prepare(`
+    SELECT m.* FROM tokens t JOIN members m ON m.id = t.member_id WHERE t.token = ?
+  `).get(token);
+  return row || null;
+};
+
+const publicMember = (m) => ({
+  id: m.id,
+  name: m.name,
+  isGM: !!m.is_gm,
+  joinedAt: m.joined_at,
+  raids: Object.fromEntries(
+    db.prepare("SELECT * FROM member_raids WHERE member_id = ?").all(m.id)
+      .map((r) => [r.raid_id, {
+        avail: JSON.parse(r.avail),
+        magatama: r.magatama,
+        tsurugi: r.tsurugi,
+        shinKyomei: r.shin_kyomei,
+        kyomei: r.kyomei,
+      }])
+  ),
+});
+
+const publicRaid = (r) => ({
+  id: r.id, name: r.name, start: r.start, end: r.end,
+  createdBy: r.created_by, createdAt: r.created_at,
+});
+
+const auth = (req, res, next) => {
+  const token = (req.headers.authorization || "").replace(/^Bearer /, "");
+  const m = memberByToken(token);
+  if (!m) return res.status(401).json({ error: "ログインし直してください" });
+  req.member = m;
+  next();
+};
+
+/* ---------- API ---------- */
+
+const app = express();
+app.use(express.json({ limit: "256kb" }));
+
+// 現在の状態（メンバーと開催をまとめて返す）
+app.get("/api/state", (req, res) => {
+  res.json({
+    members: db.prepare("SELECT * FROM members ORDER BY joined_at").all().map(publicMember),
+    raids: db.prepare("SELECT * FROM raids ORDER BY start DESC").all().map(publicRaid),
+  });
+});
+
+// 新規登録
+app.post("/api/register", (req, res) => {
+  const name = String(req.body.name || "").trim().slice(0, 16);
+  const asGM = !!req.body.isGM;
+  const pin = String(req.body.pin || "");
+  if (!name) return res.status(400).json({ error: "名前を入力してください" });
+  if (db.prepare("SELECT 1 FROM members WHERE name = ?").get(name)) {
+    return res.status(409).json({ error: "その名前はすでに使われています" });
+  }
+  if (asGM && pin.length < 4) {
+    return res.status(400).json({ error: "合言葉は4文字以上にしてください" });
+  }
+  const salt = asGM ? rand(8) : null;
+  const id = newId("m_");
+  db.prepare(`
+    INSERT INTO members (id, name, is_gm, salt, pin_hash, joined_at) VALUES (?,?,?,?,?,?)
+  `).run(id, name, asGM ? 1 : 0, salt, asGM ? hashPin(pin, salt) : null, Date.now());
+  const m = db.prepare("SELECT * FROM members WHERE id = ?").get(id);
+  res.json({ member: publicMember(m), token: issueToken(id) });
+});
+
+// ログイン（名前だけ。ギルドマスターは合言葉も必要）
+app.post("/api/login", (req, res) => {
+  const name = String(req.body.name || "").trim();
+  const pin = String(req.body.pin || "");
+  const m = db.prepare("SELECT * FROM members WHERE name = ?").get(name);
+  if (!m) return res.status(404).json({ error: "その名前のアカウントが見つかりません" });
+  if (m.is_gm) {
+    if (!pin) return res.status(401).json({ error: "ギルドマスターの合言葉を入力してください" });
+    if (hashPin(pin, m.salt) !== m.pin_hash) {
+      return res.status(401).json({ error: "合言葉が違います" });
+    }
+  }
+  res.json({ member: publicMember(m), token: issueToken(m.id) });
+});
+
+app.post("/api/logout", auth, (req, res) => {
+  const token = (req.headers.authorization || "").replace(/^Bearer /, "");
+  db.prepare("DELETE FROM tokens WHERE token = ?").run(token);
+  res.json({ ok: true });
+});
+
+// 開催の作成・更新
+app.put("/api/raids/:id", auth, (req, res) => {
+  const { id } = req.params;
+  const { name, start, end } = req.body;
+  if (!name || !start || !end) return res.status(400).json({ error: "入力が足りません" });
+  if (end < start) return res.status(400).json({ error: "終了日は開始日より後にしてください" });
+  const exists = db.prepare("SELECT 1 FROM raids WHERE id = ?").get(id);
+  if (exists) {
+    db.prepare("UPDATE raids SET name=?, start=?, end=? WHERE id=?").run(name, start, end, id);
+  } else {
+    db.prepare(`
+      INSERT INTO raids (id, name, start, end, created_by, created_at) VALUES (?,?,?,?,?,?)
+    `).run(id, name, start, end, req.member.name, Date.now());
+  }
+  res.json(publicRaid(db.prepare("SELECT * FROM raids WHERE id = ?").get(id)));
+});
+
+app.delete("/api/raids/:id", auth, (req, res) => {
+  db.prepare("DELETE FROM raids WHERE id = ?").run(req.params.id);
+  res.json({ ok: true });
+});
+
+// 自分の開催ごとのデータ（予定・在庫）
+app.put("/api/me/raids/:raidId", auth, (req, res) => {
+  const { raidId } = req.params;
+  if (!db.prepare("SELECT 1 FROM raids WHERE id = ?").get(raidId)) {
+    return res.status(404).json({ error: "その開催は見つかりません" });
+  }
+  const cur = db.prepare("SELECT * FROM member_raids WHERE member_id=? AND raid_id=?")
+    .get(req.member.id, raidId) || { avail: "{}", magatama: 0, tsurugi: 0, shin_kyomei: 0, kyomei: 0 };
+  const num = (key, curVal) => (req.body[key] !== undefined ? Number(req.body[key]) || 0 : curVal);
+  const avail = req.body.avail !== undefined ? JSON.stringify(req.body.avail) : cur.avail;
+  const magatama = num("magatama", cur.magatama);
+  const tsurugi = num("tsurugi", cur.tsurugi);
+  const shinKyomei = num("shinKyomei", cur.shin_kyomei);
+  const kyomei = num("kyomei", cur.kyomei);
+  db.prepare(`
+    INSERT INTO member_raids (member_id, raid_id, avail, magatama, tsurugi, shin_kyomei, kyomei)
+    VALUES (?,?,?,?,?,?,?)
+    ON CONFLICT(member_id, raid_id) DO UPDATE SET avail=excluded.avail,
+      magatama=excluded.magatama, tsurugi=excluded.tsurugi,
+      shin_kyomei=excluded.shin_kyomei, kyomei=excluded.kyomei
+  `).run(req.member.id, raidId, avail, magatama, tsurugi, shinKyomei, kyomei);
+  res.json({ ok: true });
+});
+
+// メンバー削除（ギルドマスターのみ）
+app.delete("/api/members/:id", auth, (req, res) => {
+  if (!req.member.is_gm) return res.status(403).json({ error: "ギルドマスターだけが削除できます" });
+  if (req.member.id === req.params.id) return res.status(400).json({ error: "自分は削除できません" });
+  db.prepare("DELETE FROM members WHERE id = ?").run(req.params.id);
+  res.json({ ok: true });
+});
+
+/* ---------- 静的配信 ---------- */
+
+app.use(express.static(WEB_DIR));
+app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(WEB_DIR, "index.html")));
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`RAID SYNC listening on http://0.0.0.0:${PORT}`);
+});
