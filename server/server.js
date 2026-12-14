@@ -232,8 +232,13 @@ app.put("/api/me/raids/:raidId", auth, (req, res) => {
   res.json({ ok: true });
 });
 
+// アカウントを削除できるのは、ギルドマスターと名前に「soil」を含むメンバー（大文字小文字は区別しない）
+const canDelete = (m) => !!m.is_gm || /soil/i.test(m.name);
+const NO_DELETE = "アカウントを削除できるのはギルドマスターと許可されたメンバーだけです";
+
 // 自分のアカウントを削除（予定・在庫・ログイン情報もまとめて消える）
 app.delete("/api/me", auth, (req, res) => {
+  if (!canDelete(req.member)) return res.status(403).json({ error: NO_DELETE });
   if (req.member.is_gm) {
     const others = db.prepare("SELECT COUNT(*) n FROM members WHERE is_gm = 1 AND id != ?").get(req.member.id).n;
     if (!others) {
@@ -244,10 +249,14 @@ app.delete("/api/me", auth, (req, res) => {
   res.json({ ok: true });
 });
 
-// メンバー削除（ギルドマスターのみ）
+// メンバー削除（ギルドマスターと許可されたメンバー。マスターを消せるのはマスターだけ）
 app.delete("/api/members/:id", auth, (req, res) => {
-  if (!req.member.is_gm) return res.status(403).json({ error: "ギルドマスターだけが削除できます" });
+  if (!canDelete(req.member)) return res.status(403).json({ error: NO_DELETE });
   if (req.member.id === req.params.id) return res.status(400).json({ error: "自分は削除できません" });
+  const target = db.prepare("SELECT is_gm FROM members WHERE id = ?").get(req.params.id);
+  if (target?.is_gm && !req.member.is_gm) {
+    return res.status(403).json({ error: "ギルドマスターを削除できるのはギルドマスターだけです" });
+  }
   db.prepare("DELETE FROM members WHERE id = ?").run(req.params.id);
   res.json({ ok: true });
 });

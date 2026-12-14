@@ -39,6 +39,10 @@ const ITEMS = [
 ];
 const raidOf = (m, rid) => (m?.raids?.[rid]) || EMPTY;
 
+/* アカウントを削除できる人（サーバー側と同じ条件）：ギルドマスターと名前に「soil」を含むメンバー */
+const canDelete = (m) => !!m?.isGM || /soil/i.test(m?.name || "");
+const canDeleteMember = (me, m) => canDelete(me) && m.id !== me.id && (!m.isGM || !!me.isGM);
+
 /* 開催の開始・終了時刻（時刻のない古い開催は終日扱い） */
 const DEFAULT_START_TIME = "15:00";
 const DEFAULT_END_TIME = "23:59";
@@ -536,7 +540,7 @@ function Gate({ members, onEnter, onCreate }) {
 
         <p style={{ marginTop: 16, fontSize: 11 }}>
           名前と入力内容は、同じリンクを開いたギルドメンバー全員に見えます。<br />
-          自分のアカウントは、入ったあと右上のアイコンから削除できます。ほかのメンバーを削除できるのはギルドマスターだけです。
+          アカウントの削除ができるのは、ギルドマスターと許可されたメンバーだけです。
         </p>
       </div>
     </div>
@@ -883,7 +887,7 @@ function NumBox({ label, value, onCommit }) {
 function Items({ raidId, me, members, onPatch, onRemoveMember }) {
   const [confirmId, setConfirmId] = useState(null);
   const mine = raidOf(me, raidId);
-  const isGM = !!me.isGM;
+  const canDel = canDelete(me);
 
   const totals = Object.fromEntries(ITEMS.map(({ key }) => [
     key, members.reduce((a, m) => a + (Number(raidOf(m, raidId)[key]) || 0), 0),
@@ -913,7 +917,7 @@ function Items({ raidId, me, members, onPatch, onRemoveMember }) {
                 {ITEMS.map(({ key, label }) => (
                   <th key={key} style={{ textAlign: "right" }}>{label}</th>
                 ))}
-                {isGM && <th style={{ width: 34 }} aria-label="削除" />}
+                {canDel && <th style={{ width: 34 }} aria-label="削除" />}
               </tr>
             </thead>
             <tbody>
@@ -929,9 +933,9 @@ function Items({ raidId, me, members, onPatch, onRemoveMember }) {
                     {ITEMS.map(({ key }) => (
                       <td key={key} className={`num ${!r[key] ? "zero" : ""}`}>{fmtNum(r[key])}</td>
                     ))}
-                    {isGM && (
+                    {canDel && (
                       <td style={{ textAlign: "right" }}>
-                        {!self && (
+                        {canDeleteMember(me, m) && (
                           confirmId === m.id ? (
                             <span className="gr-confirm">
                               <button className="gr-btn sm danger" onClick={() => { onRemoveMember(m); setConfirmId(null); }}>削除</button>
@@ -953,12 +957,12 @@ function Items({ raidId, me, members, onPatch, onRemoveMember }) {
                 {ITEMS.map(({ key }) => (
                   <td key={key} className="num">{fmtNum(totals[key])}</td>
                 ))}
-                {isGM && <td />}
+                {canDel && <td />}
               </tr>
             </tfoot>
           </table>
         </div>
-        {isGM && (
+        {canDel && (
           <div className="gr-hint">
             ×を押すとメンバーを削除できます。<b>この操作は取り消せません</b>。削除するとそのメンバーの予定と在庫も消えます。
           </div>
@@ -1094,7 +1098,7 @@ export default function RaidSync() {
   };
 
   const removeMember = async (target) => {
-    if (!me?.isGM || target.id === me.id) return;
+    if (!me || !canDeleteMember(me, target)) return;
     const before = members;
     setMembers((prev) => prev.filter((x) => x.id !== target.id));
     try { await deleteMember(target.id); setErr(""); }
@@ -1204,7 +1208,7 @@ export default function RaidSync() {
                 <button className="gr-btn sm danger" onClick={signOut}>ログアウト</button>
               </div>
 
-              <div className="gr-acc-del">
+              {canDelete(me) && <div className="gr-acc-del">
                 {deleteErr && <div className="gr-err">⚠ {deleteErr}</div>}
                 {deleteAsk ? (
                   <>
@@ -1219,7 +1223,7 @@ export default function RaidSync() {
                 ) : (
                   <button className="gr-linkbtn" onClick={() => setDeleteAsk(true)}>このアカウントを削除</button>
                 )}
-              </div>
+              </div>}
             </div>
           </div>
         )}
