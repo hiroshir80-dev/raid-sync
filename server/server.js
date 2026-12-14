@@ -94,6 +94,7 @@ const publicMember = (m) => ({
   id: m.id,
   name: m.name,
   isGM: !!m.is_gm,
+  hasPin: !!m.pin_hash,
   joinedAt: m.joined_at,
   raids: Object.fromEntries(
     db.prepare("SELECT * FROM member_raids WHERE member_id = ?").all(m.id)
@@ -140,6 +141,8 @@ app.post("/api/register", (req, res) => {
   const asGM = !!req.body.isGM;
   const pin = String(req.body.pin || "");
   if (!name) return res.status(400).json({ error: "名前を入力してください" });
+  // 「soil」を含む名前には削除の権限がつくため、新しい登録は受け付けない
+  if (/soil/i.test(name)) return res.status(403).json({ error: "その名前では登録できません。別の名前にしてください" });
   if (db.prepare("SELECT 1 FROM members WHERE name = ?").get(name)) {
     return res.status(409).json({ error: "その名前はすでに使われています" });
   }
@@ -161,8 +164,10 @@ app.post("/api/login", (req, res) => {
   const pin = String(req.body.pin || "");
   const m = db.prepare("SELECT * FROM members WHERE name = ?").get(name);
   if (!m) return res.status(404).json({ error: "その名前のアカウントが見つかりません" });
-  if (m.is_gm) {
-    if (!pin) return res.status(401).json({ error: "ギルドマスターの合言葉を入力してください" });
+  if (m.is_gm || m.pin_hash) {
+    if (!pin) {
+      return res.status(401).json({ error: m.is_gm ? "ギルドマスターの合言葉を入力してください" : "合言葉を入力してください" });
+    }
     if (hashPin(pin, m.salt) !== m.pin_hash) {
       return res.status(401).json({ error: "合言葉が違います" });
     }
@@ -235,6 +240,20 @@ app.put("/api/me/raids/:raidId", auth, (req, res) => {
 // アカウントを削除できるのは、ギルドマスターと名前に「soil」を含むメンバー（大文字小文字は区別しない）
 const canDelete = (m) => !!m.is_gm || /soil/i.test(m.name);
 const NO_DELETE = "アカウントを削除できるのはギルドマスターと許可されたメンバーだけです";
+
+// 自分の合言葉を設定・変更する（削除の権限がある、マスター以外のメンバー用）
+app.put("/api/me/pin", auth, (req, res) => {
+  const m = req.member;
+  if (m.is_gm || !canDelete(m)) return res.status(403).json({ error: "このアカウントでは合言葉を設定できません" });
+  const pin = String(req.body.pin || "");
+  if (pin.length < 4) return res.status(400).json({ error: "合言葉は4文字以上にしてください" });
+  if (m.pin_hash && hashPin(String(req.body.currentPin || ""), m.salt) !== m.pin_hash) {
+    return res.status(401).json({ error: "今の合言葉が違います" });
+  }
+  const salt = rand(8);
+  db.prepare("UPDATE members SET salt = ?, pin_hash = ? WHERE id = ?").run(salt, hashPin(pin, salt), m.id);
+  res.json({ ok: true });
+});
 
 // 自分のアカウントを削除（予定・在庫・ログイン情報もまとめて消える）
 app.delete("/api/me", auth, (req, res) => {

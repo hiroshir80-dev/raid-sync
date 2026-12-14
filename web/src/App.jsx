@@ -381,6 +381,13 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
 .gr-acc-lead b { color: var(--rose); }
 .gr-acc-del { margin-top: 14px; padding-top: 12px; border-top: 2px dashed var(--line-soft); text-align: right; }
 .gr-acc-del .gr-acc-lead, .gr-acc-del .gr-err { text-align: left; }
+.gr-acc-pin { margin-top: 14px; padding-top: 12px; border-top: 2px dashed var(--line-soft); }
+.gr-acc-pin .gr-field { margin-bottom: 8px; }
+.gr-field-col { max-width: 360px; margin-left: auto; }
+.gr-ok {
+  color: var(--line); background: var(--mint); border: 2.5px solid var(--line); border-radius: 12px;
+  font-size: 13px; font-weight: 800; padding: 8px 12px; margin-bottom: 12px;
+}
 .gr-linkbtn {
   background: none; border: 0; padding: 8px 2px; min-height: 36px;
   color: var(--rose); font-size: 13px; font-weight: 800; text-decoration: underline;
@@ -438,6 +445,61 @@ const deleteRaid = (id) => api(`/raids/${id}`, { method: "DELETE" });
 const putMyRaid = (raidId, patch) => api(`/me/raids/${raidId}`, { method: "PUT", body: patch });
 const deleteMember = (id) => api(`/members/${id}`, { method: "DELETE" });
 
+/* ===================== 合言葉の設定（削除の権限があるマスター以外のメンバー） ===================== */
+
+function PinSetter({ me, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [cur, setCur] = useState("");
+  const [pin, setPin] = useState("");
+  const [pin2, setPin2] = useState("");
+  const [msg, setMsg] = useState(null); // { ok, text }
+
+  const save = async () => {
+    if (pin.length < 4) return setMsg({ text: "合言葉は4文字以上にしてください" });
+    if (pin !== pin2) return setMsg({ text: "合言葉が一致しません" });
+    try {
+      await api("/me/pin", { method: "PUT", body: { pin, currentPin: cur } });
+      setMsg({ ok: true, text: "合言葉を保存しました。次からはこの名前で入るときに必要です" });
+      setOpen(false); setCur(""); setPin(""); setPin2("");
+      onDone();
+    } catch (e) { setMsg({ text: e.message }); }
+  };
+
+  return (
+    <div className="gr-acc-pin">
+      <p className="gr-acc-lead">
+        {me.hasPin
+          ? "合言葉：設定済み。この名前で入るには合言葉が必要です。"
+          : <><b>合言葉：未設定。</b>このアカウントは削除の権限があるので、合言葉の設定をおすすめします。今はだれでもこの名前で入れます。</>}
+      </p>
+      {msg && <div className={msg.ok ? "gr-ok" : "gr-err"}>{msg.ok ? "✓" : "⚠"} {msg.text}</div>}
+      {open ? (
+        <div className="gr-field-col">
+          {me.hasPin && (
+            <label className="gr-field"><span>今の合言葉</span>
+              <input type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" /></label>
+          )}
+          <label className="gr-field"><span>新しい合言葉（4文字以上）</span>
+            <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} autoComplete="new-password" /></label>
+          <label className="gr-field"><span>もう一度</span>
+            <input type="password" value={pin2} onChange={(e) => setPin2(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && save()} autoComplete="new-password" /></label>
+          <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
+            <button className="gr-btn sm" onClick={() => { setOpen(false); setMsg(null); }}>やめる</button>
+            <button className="gr-btn sm gold" onClick={save}>保存</button>
+          </div>
+        </div>
+      ) : (
+        <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
+          <button className="gr-btn sm" onClick={() => { setOpen(true); setMsg(null); }}>
+            {me.hasPin ? "合言葉を変更" : "合言葉を設定"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ===================== 入口 ===================== */
 
 function Gate({ members, onEnter, onCreate }) {
@@ -451,7 +513,7 @@ function Gate({ members, onEnter, onCreate }) {
   const trimmed = name.trim();
   const found = members.find((m) => m.name === trimmed);
   const isNew = !!trimmed && !found;
-  const needPin = found?.isGM;
+  const needPin = !!(found?.isGM || found?.hasPin);
 
   const submit = async () => {
     setErr("");
@@ -508,7 +570,7 @@ function Gate({ members, onEnter, onCreate }) {
           <input
             type="password" value={pin} onChange={(e) => setPin(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
-            placeholder="ギルドマスターの合言葉" aria-label="合言葉" autoComplete="off"
+            placeholder={found?.isGM ? "ギルドマスターの合言葉" : "合言葉"} aria-label="合言葉" autoComplete="off"
           />
         )}
 
@@ -1207,6 +1269,8 @@ export default function RaidSync() {
                 <button className="gr-btn sm" onClick={() => setAccountOpen(false)}>閉じる</button>
                 <button className="gr-btn sm danger" onClick={signOut}>ログアウト</button>
               </div>
+
+              {canDelete(me) && !me.isGM && <PinSetter me={me} onDone={() => refresh(true)} />}
 
               {canDelete(me) && <div className="gr-acc-del">
                 {deleteErr && <div className="gr-err">⚠ {deleteErr}</div>}
