@@ -12,12 +12,12 @@
 
 - Raspberry Pi 4 / 5（Pi 3 でも動きますが、ビルドは PC 側で済ませたほうが快適です）
 - Raspberry Pi OS（64bit 推奨）
-- Node.js 20 以上
+- Node.js 22 以上（better-sqlite3 13 の要件）
 
 Node.js が未導入なら：
 
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install -y nodejs build-essential python3
 ```
 
@@ -91,6 +91,21 @@ npm run dev     # 画面(5173) とサーバー(8080) を同時に起動
 ```
 
 `http://localhost:5173` を開くと、画面の変更が即反映されます。API は 8080 に転送されます。
+
+## 6-2. Windows PC で動かす
+
+1. [Node.js](https://nodejs.org/) の LTS 版を入れる（`winget install OpenJS.NodeJS.LTS` でも可）
+2. `start-windows.bat` をダブルクリック
+   - 初回は部品のインストールが走ります。画面を書き出してから `http://localhost:8080` がブラウザで開きます
+   - 止めるときは黒い画面で Ctrl+C
+3. 家の外のメンバーにも開いてもらうときは、起動したまま `share-windows.bat` をダブルクリック
+   - 事前に `winget install --id Cloudflare.cloudflared -e` で cloudflared を入れておきます
+   - 表示される `https://….trycloudflare.com` を共有します。ウィンドウを閉じると使えなくなり、起動し直すたびに URL が変わります
+
+ポートを変えたいときは、コマンドプロンプトで `set PORT=8090` としてから bat を実行します。
+Pi で使っていたデータを引き継ぐときは、Pi の `server/raid-sync.db` を、サーバーを止めた状態でこの PC の `server/` にコピーしてください。
+
+Discord Bot も Windows で動きます（`bot/.env` を用意して `npm run bot`）。ただし Pi の Bot と同時に動かすと二重に応答するので、どちらか一方だけにしてください。
 
 ## 7. Discord Bot
 
