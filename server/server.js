@@ -232,6 +232,18 @@ app.put("/api/me/raids/:raidId", auth, (req, res) => {
   res.json({ ok: true });
 });
 
+// 自分のアカウントを削除（予定・在庫・ログイン情報もまとめて消える）
+app.delete("/api/me", auth, (req, res) => {
+  if (req.member.is_gm) {
+    const others = db.prepare("SELECT COUNT(*) n FROM members WHERE is_gm = 1 AND id != ?").get(req.member.id).n;
+    if (!others) {
+      return res.status(400).json({ error: "ギルドマスターがあなただけなので削除できません。先に別のマスターを登録してください" });
+    }
+  }
+  db.prepare("DELETE FROM members WHERE id = ?").run(req.member.id);
+  res.json({ ok: true });
+});
+
 // メンバー削除（ギルドマスターのみ）
 app.delete("/api/members/:id", auth, (req, res) => {
   if (!req.member.is_gm) return res.status(403).json({ error: "ギルドマスターだけが削除できます" });

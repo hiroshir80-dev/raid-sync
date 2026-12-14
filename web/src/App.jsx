@@ -374,6 +374,13 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
 .gr-acc-in { max-width: 1040px; margin: 0 auto; }
 .gr-acc-name { font-family: var(--disp); font-size: 18px; margin-bottom: 6px; }
 .gr-acc-lead { font-size: 12.5px; color: var(--muted); line-height: 1.8; margin-bottom: 10px; }
+.gr-acc-lead b { color: var(--rose); }
+.gr-acc-del { margin-top: 14px; padding-top: 12px; border-top: 2px dashed var(--line-soft); text-align: right; }
+.gr-acc-del .gr-acc-lead, .gr-acc-del .gr-err { text-align: left; }
+.gr-linkbtn {
+  background: none; border: 0; padding: 8px 2px; min-height: 36px;
+  color: var(--rose); font-size: 13px; font-weight: 800; text-decoration: underline;
+}
 .gr-gm {
   display: inline-block; margin-left: 7px; font-family: var(--body); font-weight: 800; font-size: 11px;
   padding: 2px 9px; border-radius: 999px; vertical-align: middle;
@@ -529,7 +536,7 @@ function Gate({ members, onEnter, onCreate }) {
 
         <p style={{ marginTop: 16, fontSize: 11 }}>
           名前と入力内容は、同じリンクを開いたギルドメンバー全員に見えます。<br />
-          メンバーの削除ができるのはギルドマスターだけです。
+          自分のアカウントは、入ったあと右上のアイコンから削除できます。ほかのメンバーを削除できるのはギルドマスターだけです。
         </p>
       </div>
     </div>
@@ -975,6 +982,9 @@ export default function RaidSync() {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [deleteAsk, setDeleteAsk] = useState(false); // 自分のアカウント削除の確認中
+  const [deleteErr, setDeleteErr] = useState("");
+  useEffect(() => { if (!accountOpen) { setDeleteAsk(false); setDeleteErr(""); } }, [accountOpen]);
   const [err, setErr] = useState("");
 
   const me = members.find((m) => m.id === meId) || null;
@@ -1067,6 +1077,18 @@ export default function RaidSync() {
     try { await api("/logout", { method: "POST" }); } catch { /* 期限切れなら無視 */ }
     token.clear();
     localStorage.removeItem("raidsync.me");
+    setMeId(null);
+    setAccountOpen(false);
+  };
+
+  const deleteSelf = async () => {
+    try {
+      await api("/me", { method: "DELETE" });
+    } catch (e) { setDeleteErr(e.message); return; }
+    const id = me.id;
+    token.clear();
+    localStorage.removeItem("raidsync.me");
+    setMembers((prev) => prev.filter((x) => x.id !== id));
     setMeId(null);
     setAccountOpen(false);
   };
@@ -1180,6 +1202,23 @@ export default function RaidSync() {
               <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
                 <button className="gr-btn sm" onClick={() => setAccountOpen(false)}>閉じる</button>
                 <button className="gr-btn sm danger" onClick={signOut}>ログアウト</button>
+              </div>
+
+              <div className="gr-acc-del">
+                {deleteErr && <div className="gr-err">⚠ {deleteErr}</div>}
+                {deleteAsk ? (
+                  <>
+                    <p className="gr-acc-lead">
+                      <b>「{me.name}」を削除しますか？</b>すべての開催の予定と在庫も消え、元に戻せません。
+                    </p>
+                    <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
+                      <button className="gr-btn sm" onClick={() => setDeleteAsk(false)}>やめる</button>
+                      <button className="gr-btn sm danger" onClick={deleteSelf}>削除する</button>
+                    </div>
+                  </>
+                ) : (
+                  <button className="gr-linkbtn" onClick={() => setDeleteAsk(true)}>このアカウントを削除</button>
+                )}
               </div>
             </div>
           </div>
