@@ -39,12 +39,32 @@ const ITEMS = [
 ];
 const raidOf = (m, rid) => (m?.raids?.[rid]) || EMPTY;
 
+/* 開催の開始・終了時刻（時刻のない古い開催は終日扱い） */
+const DEFAULT_START_TIME = "15:00";
+const DEFAULT_END_TIME = "23:59";
+const startTimeOf = (r) => r.startTime || "00:00";
+const endTimeOf = (r) => r.endTime || "23:59";
+const toMin = (hm) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+// その日に選べる時間枠 [from, to)。開始日は開始時刻の枠から、最終日は終了時刻の枠まで
+const slotRange = (r, k) => [
+  k === r.start ? Math.floor(toMin(startTimeOf(r)) / SLOT_MIN) : 0,
+  k === r.end ? Math.ceil(toMin(endTimeOf(r)) / SLOT_MIN) : SLOTS_PER_DAY,
+];
+
+const periodLabel = (r) =>
+  `${mdw(r.start)} ${startTimeOf(r)} 〜 ${mdw(r.end)} ${endTimeOf(r)}`;
+
 const raidState = (r) => {
   const t = dateKey(new Date());
-  if (t < r.start) return { cls: "soon", txt: `開始まで ${daysBetween(t, r.start)}日` };
-  if (t > r.end) return { cls: "done", txt: "終了" };
+  const now = `${t} ${nowHM()}`;
+  if (now < `${r.start} ${startTimeOf(r)}`) {
+    return { cls: "soon", txt: t === r.start ? `${startTimeOf(r)} 開始` : `開始まで ${daysBetween(t, r.start)}日` };
+  }
+  if (now > `${r.end} ${endTimeOf(r)}`) return { cls: "done", txt: "終了" };
   const left = daysBetween(t, r.end);
-  return { cls: "live", txt: left === 0 ? "最終日" : `残り ${left}日` };
+  return { cls: "live", txt: left === 0 ? `${endTimeOf(r)} まで` : `残り ${left}日` };
 };
 
 /* ===================== スタイル ===================== */
@@ -490,14 +510,16 @@ function RaidForm({ initial, onSave, onCancel }) {
   const [name, setName] = useState(initial?.name || "");
   const [start, setStart] = useState(initial?.start || dateKey(new Date()));
   const [end, setEnd] = useState(initial?.end || dateKey(new Date(Date.now() + 6 * 86400000)));
+  const [startTime, setStartTime] = useState(initial ? startTimeOf(initial) : DEFAULT_START_TIME);
+  const [endTime, setEndTime] = useState(initial ? endTimeOf(initial) : DEFAULT_END_TIME);
   const [err, setErr] = useState("");
 
   const submit = () => {
-    if (!start || !end) return setErr("開催期間を入力してください");
-    if (end < start) return setErr("終了日は開始日より後にしてください");
+    if (!start || !end || !startTime || !endTime) return setErr("開催期間を日付と時刻で入力してください");
+    if (`${end} ${endTime}` <= `${start} ${startTime}`) return setErr("終了日時は開始日時より後にしてください");
     if (daysBetween(start, end) > 30) return setErr("期間が長すぎます。31日以内で設定してください");
     setErr("");
-    onSave({ name: name.trim() || "レイドバトル", start, end });
+    onSave({ name: name.trim() || "レイドバトル", start, end, startTime, endTime });
   };
 
   return (
@@ -516,8 +538,14 @@ function RaidForm({ initial, onSave, onCancel }) {
       <div className="gr-field-row">
         <label className="gr-field"><span>開始日</span>
           <input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+        <label className="gr-field"><span>開始時刻</span>
+          <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} /></label>
+      </div>
+      <div className="gr-field-row">
         <label className="gr-field"><span>終了日</span>
           <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        <label className="gr-field"><span>終了時刻</span>
+          <input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></label>
       </div>
 
       <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
@@ -553,7 +581,7 @@ function RaidList({ raids, currentId, members, onPick, onNew, onEdit, onDelete }
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="nm">{r.name}</div>
                     <div className="dt">
-                      {mdw(r.start)} 〜 {mdw(r.end)}・全{daysBetween(r.start, r.end) + 1}日
+                      {periodLabel(r)}
                       {joined > 0 && `・${joined}人が入力済み`}
                     </div>
                   </div>
@@ -637,7 +665,9 @@ function Calendar({ raid, cursor, setCursor, selected, onSelect, countsByDate, m
 
 /* ===================== 時間帯調整 ===================== */
 
-function DayPlanner({ raidId, dateK, members, me, onToggleSlots }) {
+function DayPlanner({ raid, dateK, members, me, onToggleSlots }) {
+  const raidId = raid.id;
+  const [from, to] = slotRange(raid, dateK);
   const [showAll, setShowAll] = useState(false);
   const [openSlot, setOpenSlot] = useState(null); // 名前を広げて見ている時間帯
   const drag = useRef(null);
@@ -653,15 +683,16 @@ function DayPlanner({ raidId, dateK, members, me, onToggleSlots }) {
     const arr = Array.from({ length: SLOTS_PER_DAY }, () => []);
     for (const m of members) {
       for (const s of raidOf(m, raidId).avail[dateK] || []) {
-        if (arr[s]) arr[s].push(m.name);
+        if (arr[s] && s >= from && s < to) arr[s].push(m.name);
       }
     }
     return arr;
-  }, [members, raidId, dateK]);
+  }, [members, raidId, dateK, from, to]);
 
   const max = Math.max(0, ...perSlot.map((a) => a.length));
   const idx = [];
-  for (let i = showAll ? 0 : NIGHT_FROM; i < SLOTS_PER_DAY; i++) idx.push(i);
+  for (let i = Math.max(from, showAll ? 0 : NIGHT_FROM); i < to; i++) idx.push(i);
+  const limited = from > 0 || to < SLOTS_PER_DAY;
 
   const apply = (i) => {
     const d = drag.current;
@@ -711,6 +742,17 @@ function DayPlanner({ raidId, dateK, members, me, onToggleSlots }) {
         <div className="gr-empty" style={{ marginBottom: 14 }}>
           <div className="pix">この日はまだ誰も未入力</div>
           左のボタンをなぞって、参加できる時間を選んでください
+        </div>
+      )}
+
+      {limited && (
+        <div className="gr-hint" style={{ marginTop: 0, marginBottom: 10 }}>
+          この日に選べるのは<b>{slotLabel(from)} 〜 {slotEnd(to - 1)}</b>（開催期間内）です。
+        </div>
+      )}
+      {idx.length === 0 && (
+        <div className="gr-empty" style={{ marginBottom: 14 }}>
+          この日の開催時間は夜の表示範囲に入っていません。「全時間帯」を押してください
         </div>
       )}
 
@@ -1156,7 +1198,7 @@ export default function RaidSync() {
               <div>
                 <div className="gr-evname">{raid.name}</div>
                 <div className="gr-evdate">
-                  {mdw(raid.start)} 〜 {mdw(raid.end)}・全{daysBetween(raid.start, raid.end) + 1}日
+                  {periodLabel(raid)}
                 </div>
               </div>
               <span className={`gr-state ${raidState(raid).cls}`}>{raidState(raid).txt}</span>
@@ -1171,7 +1213,7 @@ export default function RaidSync() {
                   countsByDate={countsByDate} memberTotal={members.length}
                 />
                 <DayPlanner
-                  raidId={raidId} dateK={selected} members={members} me={me}
+                  raid={raid} dateK={selected} members={members} me={me}
                   onToggleSlots={toggleSlots}
                 />
               </div>

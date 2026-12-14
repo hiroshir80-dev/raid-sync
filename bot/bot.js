@@ -73,7 +73,7 @@ async function onIchiran(interaction) {
       ...STOCK_FIELDS.map(({ key, label }) => ({ name: `合計 ${label}`, value: fmtNum(total[key]), inline: true })),
       { name: "人数", value: `${rows.length}人`, inline: true },
     )
-    .setFooter({ text: `開催期間 ${raid.start} 〜 ${raid.end}` })
+    .setFooter({ text: `開催期間 ${raid.start} ${raid.start_time || "00:00"} 〜 ${raid.end} ${raid.end_time || "23:59"}` })
     .setTimestamp();
 
   return interaction.reply({ embeds: [embed] });

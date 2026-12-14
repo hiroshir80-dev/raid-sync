@@ -59,6 +59,14 @@ for (const col of ["shin_kyomei", "kyomei"]) {
     db.exec(`ALTER TABLE member_raids ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
   }
 }
+// 開催の開始・終了時刻（HH:MM）。既存の開催は終日扱い
+const raidCols = db.prepare("PRAGMA table_info(raids)").all().map((c) => c.name);
+if (!raidCols.includes("start_time")) {
+  db.exec(`ALTER TABLE raids ADD COLUMN start_time TEXT NOT NULL DEFAULT '00:00'`);
+}
+if (!raidCols.includes("end_time")) {
+  db.exec(`ALTER TABLE raids ADD COLUMN end_time TEXT NOT NULL DEFAULT '23:59'`);
+}
 
 /* ---------- ヘルパー ---------- */
 
@@ -101,6 +109,7 @@ const publicMember = (m) => ({
 
 const publicRaid = (r) => ({
   id: r.id, name: r.name, start: r.start, end: r.end,
+  startTime: r.start_time, endTime: r.end_time,
   createdBy: r.created_by, createdAt: r.created_at,
 });
 
@@ -171,15 +180,25 @@ app.post("/api/logout", auth, (req, res) => {
 app.put("/api/raids/:id", auth, (req, res) => {
   const { id } = req.params;
   const { name, start, end } = req.body;
+  const startTime = req.body.startTime || "00:00";
+  const endTime = req.body.endTime || "23:59";
+  const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const isTime = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
   if (!name || !start || !end) return res.status(400).json({ error: "入力が足りません" });
-  if (end < start) return res.status(400).json({ error: "終了日は開始日より後にしてください" });
+  if (!isDate(start) || !isDate(end)) return res.status(400).json({ error: "日付の形式が正しくありません" });
+  if (!isTime(startTime) || !isTime(endTime)) return res.status(400).json({ error: "時刻の形式が正しくありません" });
+  if (`${end} ${endTime}` <= `${start} ${startTime}`) {
+    return res.status(400).json({ error: "終了日時は開始日時より後にしてください" });
+  }
   const exists = db.prepare("SELECT 1 FROM raids WHERE id = ?").get(id);
   if (exists) {
-    db.prepare("UPDATE raids SET name=?, start=?, end=? WHERE id=?").run(name, start, end, id);
+    db.prepare("UPDATE raids SET name=?, start=?, end=?, start_time=?, end_time=? WHERE id=?")
+      .run(name, start, end, startTime, endTime, id);
   } else {
     db.prepare(`
-      INSERT INTO raids (id, name, start, end, created_by, created_at) VALUES (?,?,?,?,?,?)
-    `).run(id, name, start, end, req.member.name, Date.now());
+      INSERT INTO raids (id, name, start, end, start_time, end_time, created_by, created_at)
+      VALUES (?,?,?,?,?,?,?,?)
+    `).run(id, name, start, end, startTime, endTime, req.member.name, Date.now());
   }
   res.json(publicRaid(db.prepare("SELECT * FROM raids WHERE id = ?").get(id)));
 });
