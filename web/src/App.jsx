@@ -91,10 +91,16 @@ const CSS = `
     radial-gradient(circle at 12% 18%, rgba(255,210,63,.35) 0 90px, transparent 91px),
     radial-gradient(circle at 92% 8%, rgba(68,196,242,.28) 0 120px, transparent 121px),
     radial-gradient(circle at 85% 85%, rgba(108,92,255,.14) 0 160px, transparent 161px),
-    radial-gradient(rgba(255,79,154,.16) 1.5px, transparent 1.6px) 0 0 / 22px 22px,
     var(--bg);
   background-attachment: fixed;
   color: var(--text); font-family: var(--body); font-weight: 500; -webkit-font-smoothing: antialiased;
+  position: relative; isolation: isolate;
+}
+/* 背景のイラスト：薄く敷き詰める（文字の読みやすさを優先して不透明度は低め） */
+.gr::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: url("/bg-tile.png") 0 0 / 300px 300px repeat; /* 元画像 bg-hightouch.png を市松・傾きつきで並べたタイル */
+  opacity: .22; mix-blend-mode: multiply; /* 白地を背景のピンクに溶かす */
 }
 .gr *, .gr *::before, .gr *::after { box-sizing: border-box; }
 .gr h1,.gr h2,.gr h3,.gr p,.gr ul { margin: 0; padding: 0; }
@@ -331,7 +337,10 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
 }
 .gr-btn:hover:not(:disabled) { background: var(--surface-2); }
 .gr-btn:active:not(:disabled) { transform: translate(2px,2px); box-shadow: none; }
-.gr-btn:disabled { opacity: .4; cursor: not-allowed; }
+.gr .gr-btn:disabled {
+  cursor: not-allowed; box-shadow: none; transform: none;
+  background: #f4e9f1; color: #b8a9c9; border-color: #cdbfdc; /* 半透明にせず、背景の絵が透けないように */
+}
 .gr-btn.gold { background: var(--gold); color: #fff; }
 .gr-btn.gold:hover:not(:disabled) { background: #ff3b8c; }
 .gr-btn.sm { padding: 6px 13px; font-size: 13px; min-height: 36px; }
