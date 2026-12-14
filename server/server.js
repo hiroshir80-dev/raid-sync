@@ -149,6 +149,17 @@ app.post("/api/register", (req, res) => {
   if (asGM && pin.length < 4) {
     return res.status(400).json({ error: "合言葉は4文字以上にしてください" });
   }
+  // 2人目以降のマスターは、今いるマスターのだれかの合言葉（＝許可）が必要
+  if (asGM) {
+    const gms = db.prepare("SELECT salt, pin_hash FROM members WHERE is_gm = 1").all();
+    if (gms.length) {
+      const approval = String(req.body.approverPin || "");
+      if (!approval) return res.status(403).json({ error: "マスターの登録には、今のギルドマスターの合言葉が必要です" });
+      if (!gms.some((g) => hashPin(approval, g.salt) === g.pin_hash)) {
+        return res.status(403).json({ error: "今のギルドマスターの合言葉が違います" });
+      }
+    }
+  }
   const salt = asGM ? rand(8) : null;
   const id = newId("m_");
   db.prepare(`

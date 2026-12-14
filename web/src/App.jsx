@@ -506,6 +506,7 @@ function Gate({ members, onEnter, onCreate }) {
   const [name, setName] = useState("");
   const [pin, setPin] = useState("");
   const [pin2, setPin2] = useState("");
+  const [approverPin, setApproverPin] = useState(""); // 2人目以降のマスター登録に必要な、今のマスターの合言葉
   const [asGM, setAsGM] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -526,8 +527,9 @@ function Gate({ members, onEnter, onCreate }) {
       if (asGM) {
         if (pin.length < 4) { setBusy(false); return setErr("合言葉は4文字以上にしてください"); }
         if (pin !== pin2) { setBusy(false); return setErr("合言葉が一致しません"); }
+        if (gmExists && !approverPin) { setBusy(false); return setErr("今のギルドマスターの合言葉を入力してください"); }
       }
-      msg = await onCreate(trimmed, asGM ? pin : null);
+      msg = await onCreate(trimmed, asGM ? pin : null, asGM && gmExists ? approverPin : null);
     }
     if (msg) setErr(msg);
     setBusy(false);
@@ -578,13 +580,19 @@ function Gate({ members, onEnter, onCreate }) {
           <>
             <label className="gr-check">
               <input type="checkbox" checked={asGM} onChange={(e) => setAsGM(e.target.checked)} />
-              <span>ギルドマスターとして登録する{gmExists && "（登録済みのマスターがいます）"}</span>
+              <span>ギルドマスターとして登録する{gmExists && "（今のマスターの許可が必要です）"}</span>
             </label>
             {asGM && (
               <>
+                {gmExists && (
+                  <input
+                    type="password" value={approverPin} onChange={(e) => setApproverPin(e.target.value)}
+                    placeholder="今のギルドマスターの合言葉（許可）" aria-label="今のギルドマスターの合言葉" autoComplete="off"
+                  />
+                )}
                 <input
                   type="password" value={pin} onChange={(e) => setPin(e.target.value)}
-                  placeholder="合言葉（4文字以上）" aria-label="合言葉" autoComplete="off"
+                  placeholder="あなたの合言葉（4文字以上）" aria-label="合言葉" autoComplete="off"
                 />
                 <input
                   type="password" value={pin2} onChange={(e) => setPin2(e.target.value)}
@@ -1125,9 +1133,9 @@ export default function RaidSync() {
     setMeId(res.member.id);
   };
 
-  const createAccount = async (name, pin) => {
+  const createAccount = async (name, pin, approverPin) => {
     try {
-      signedIn(await api("/register", { method: "POST", body: { name, isGM: !!pin, pin } }));
+      signedIn(await api("/register", { method: "POST", body: { name, isGM: !!pin, pin, approverPin } }));
       return null;
     } catch (e) { return e.message; }
   };
