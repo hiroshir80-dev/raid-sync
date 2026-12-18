@@ -1,6 +1,7 @@
 import express from "express";
 import Database from "better-sqlite3";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -137,7 +138,11 @@ const auth = (req, res, next) => {
 /* ---------- API ---------- */
 
 const app = express();
-app.use(express.json({ limit: "256kb" }));
+// 画像のアップロードだけは大きい本文を受け付ける（ほかは 256kb まで）
+const smallJson = express.json({ limit: "256kb" });
+const bigJson = express.json({ limit: "12mb" });
+app.use((req, res, next) =>
+  (req.method === "POST" && req.path === "/api/parties" ? next() : smallJson(req, res, next)));
 
 // 現在の状態（メンバーと開催をまとめて返す）
 app.get("/api/state", (req, res) => {
@@ -328,6 +333,92 @@ app.delete("/api/members/:id", auth, (req, res) => {
 });
 
 /* ---------- 静的配信 ---------- */
+
+/* ---------- 攻略パーティー（画像の共有） ---------- */
+
+// 載せた人の名前は member_name に写しておく（アカウントが消えても名前が残るように、members への外部キーは付けない）
+db.exec(`
+CREATE TABLE IF NOT EXISTS parties (
+  id          TEXT PRIMARY KEY,
+  member_id   TEXT,
+  member_name TEXT NOT NULL,
+  memo        TEXT NOT NULL DEFAULT '',
+  file        TEXT NOT NULL,
+  mime        TEXT NOT NULL,
+  bytes       INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+`);
+// 投稿者名と投稿日時（入力で付けられる。member_name / created_at は実際に載せたアカウントと時刻）
+const partyCols = db.prepare("PRAGMA table_info(parties)").all().map((c) => c.name);
+if (!partyCols.includes("author")) db.exec("ALTER TABLE parties ADD COLUMN author TEXT");
+if (!partyCols.includes("posted_at")) db.exec("ALTER TABLE parties ADD COLUMN posted_at INTEGER");
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, "uploads");
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_PARTIES = 500;
+// 中身の先頭バイトで画像の種類を確かめる（宣言された種類は信用しない）
+const sniffImage = (buf) => {
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { mime: "image/jpeg", ext: "jpg" };
+  if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: "image/png", ext: "png" };
+  if (buf.length > 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") return { mime: "image/webp", ext: "webp" };
+  return null;
+};
+const publicParty = (p) => ({
+  id: p.id, memberId: p.member_id, uploader: p.member_name, memo: p.memo, createdAt: p.created_at,
+  author: p.author || p.member_name, postedAt: p.posted_at || p.created_at,
+  url: `/api/parties/${p.id}/image`,
+});
+
+app.get("/api/parties", (_req, res) => {
+  res.json({ parties: db.prepare("SELECT * FROM parties ORDER BY COALESCE(posted_at, created_at) DESC, created_at DESC").all().map(publicParty) });
+});
+
+app.post("/api/parties", auth, bigJson, (req, res) => { // ログインを先に確かめてから大きい本文を読む
+  const memo = String(req.body.memo || "").trim().slice(0, 60);
+  const author = String(req.body.author || "").trim().slice(0, 16) || req.member.name;
+  const postedAt = req.body.postedAt === undefined || req.body.postedAt === "" ? Date.now() : Number(req.body.postedAt);
+  // 2000年〜2100年のあいだのミリ秒だけ受け付ける
+  if (!Number.isInteger(postedAt) || postedAt < 946684800000 || postedAt > 4102444800000) {
+    return res.status(400).json({ error: "投稿日時の形式が正しくありません" });
+  }
+  const m = /^data:image\/[a-z+.-]+;base64,(.+)$/i.exec(String(req.body.image || ""));
+  if (!m) return res.status(400).json({ error: "画像を選んでください" });
+  const buf = Buffer.from(m[1], "base64");
+  if (buf.length > MAX_IMAGE_BYTES) return res.status(413).json({ error: "画像が大きすぎます（8MB まで）" });
+  const kind = sniffImage(buf);
+  if (!kind) return res.status(400).json({ error: "JPEG・PNG・WebP の画像だけを載せられます" });
+  if (db.prepare("SELECT COUNT(*) n FROM parties").get().n >= MAX_PARTIES) {
+    return res.status(400).json({ error: `載せられるのは ${MAX_PARTIES} 枚までです。古いものを削除してください` });
+  }
+  const id = newId("p_");
+  const file = `${id}.${kind.ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, file), buf);
+  db.prepare(`
+    INSERT INTO parties (id, member_id, member_name, memo, file, mime, bytes, created_at, author, posted_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?)
+  `).run(id, req.member.id, req.member.name, memo, file, kind.mime, buf.length, Date.now(), author, postedAt);
+  res.json({ party: publicParty(db.prepare("SELECT * FROM parties WHERE id = ?").get(id)) });
+});
+
+app.get("/api/parties/:id/image", (req, res) => {
+  const p = db.prepare("SELECT file, mime FROM parties WHERE id = ?").get(req.params.id);
+  if (!p) return res.status(404).end();
+  res.set({ "Content-Type": p.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=31536000, immutable" });
+  res.sendFile(path.join(UPLOAD_DIR, p.file));
+});
+
+// 削除できるのは載せた本人と、ギルドマスター・許可されたメンバー
+app.delete("/api/parties/:id", auth, (req, res) => {
+  const p = db.prepare("SELECT * FROM parties WHERE id = ?").get(req.params.id);
+  if (!p) return res.status(404).json({ error: "見つかりません" });
+  if (p.member_id !== req.member.id && !canDelete(req.member)) {
+    return res.status(403).json({ error: "削除できるのは載せた本人とギルドマスターだけです" });
+  }
+  db.prepare("DELETE FROM parties WHERE id = ?").run(p.id);
+  fs.rmSync(path.join(UPLOAD_DIR, p.file), { force: true });
+  res.json({ ok: true });
+});
 
 app.use(express.static(WEB_DIR));
 app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(WEB_DIR, "index.html")));

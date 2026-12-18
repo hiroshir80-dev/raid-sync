@@ -5,9 +5,14 @@ bot/.env
 server/*.db
 server/*.db-shm
 server/*.db-wal
+# 攻略パーティーの画像（アップロードされたもの）
+server/uploads/
 
 # ビルド成果物
 web/dist/
 
 # Claude Codeのローカル設定
 .claude/settings.local.json
+
+# 再起動ファイルのログ
+restart-log.txt

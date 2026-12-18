@@ -145,8 +145,37 @@ const CSS = `
 .gr-tab:hover:not([aria-current="page"]) { color: var(--text); background: var(--surface-2); }
 @media (max-width: 520px) {
   .gr-tabs { gap: 3px; padding: 4px; }
-  .gr-tab { font-size: 12.5px; padding: 10px 2px; white-space: nowrap; }
+  .gr-tab { font-size: 12.5px; padding: 10px 5px; white-space: nowrap; flex: 1 1 auto; }
 }
+@media (max-width: 374px) { .gr-tab { font-size: 11.5px; padding: 10px 3px; } }
+
+/* --- 攻略パーティー --- */
+.gr-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.gr-pick {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 120px;
+  border: 3px dashed var(--line-soft); border-radius: 16px; background: #fffafd; color: var(--violet);
+  font-weight: 800; font-size: 14px; cursor: pointer; text-align: center; padding: 14px; line-height: 1.6;
+}
+.gr-pick:hover { border-color: var(--violet); }
+.gr-file:focus-visible + .gr-pick { outline: 3px solid var(--sky); outline-offset: 2px; }
+.gr-pick img { max-width: 100%; max-height: 260px; border-radius: 10px; border: 2px solid var(--line); }
+.gr-ptgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.gr-ptcard { border: 3px solid var(--line); border-radius: 16px; background: #fff; overflow: hidden; display: flex; flex-direction: column; }
+.gr-ptcard.mine { box-shadow: 3px 3px 0 var(--gold); }
+.gr-ptimg { display: block; width: 100%; padding: 0; border: 0; border-bottom: 3px solid var(--line); background: #f6f0fc; cursor: zoom-in; }
+.gr-ptimg img { display: block; width: 100%; height: 220px; object-fit: contain; }
+.gr-ptbody { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; }
+.gr-ptbody .memo { font-weight: 800; font-size: 14px; word-break: break-all; }
+.gr-ptbody .by { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; font-weight: 800; color: var(--text); }
+.gr-ptbody .by .at { font-family: var(--num); font-weight: 600; color: var(--muted); }
+.gr-ptbody .by .sp { margin-left: auto; }
+.gr-ptbody .up { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.gr-ptmeta input[type=datetime-local] { min-width: 0; font-size: 15px; }
+@media (max-width: 520px) { .gr-ptmeta { flex-direction: column; gap: 0; } }
+.gr-viewer { position: fixed; inset: 0; z-index: 110; background: rgba(20,12,40,.88); display: grid; place-items: center; padding: 14px; }
+.gr-viewer img { max-width: 100%; max-height: calc(100dvh - 140px); border-radius: 10px; background: #fff; }
+.gr-viewer .cap { color: #fff; font-size: 13px; font-weight: 800; margin-top: 10px; text-align: center; }
+.gr-viewer .gr-btn { margin-top: 10px; }
 
 .gr-cols { display: grid; gap: 18px; }
 .gr-cols > * { min-width: 0; }
@@ -539,7 +568,12 @@ async function api(path, { method = "GET", body } = {}) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "通信に失敗しました");
+  if (!res.ok) {
+    // 受け口がない（サーバーが古いまま）ときは、そう伝える
+    throw new Error(data.error || (res.status === 404
+      ? "この機能はサーバーの更新待ちです。サーバーの再起動が終わると使えます"
+      : "通信に失敗しました"));
+  }
   return data;
 }
 
@@ -1393,6 +1427,211 @@ function Progress({ me, members, onSave, registerSaver }) {
   );
 }
 
+/* ===================== 攻略パーティー ===================== */
+
+const IMG_MAX_SIDE = 1600; // 送る前にこの大きさまで縮める（スマホのスクショは大きいので）
+
+// 選んだ画像を読み込み、縮小した JPEG の data URL にする（PNG・HEIC のスクショもここで JPEG になる）
+const shrinkImage = (file) => new Promise((resolve, reject) => {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    const scale = Math.min(1, IMG_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.round(img.naturalWidth * scale), h = Math.round(img.naturalHeight * scale);
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h); // 透明部分は白に
+    ctx.drawImage(img, 0, 0, w, h);
+    URL.revokeObjectURL(url);
+    resolve(c.toDataURL("image/jpeg", 0.85));
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("この画像は読み込めませんでした。スクリーンショット（PNG・JPEG）を選んでください")); };
+  img.src = url;
+});
+
+// ミリ秒 ⇔ 日時入力欄（datetime-local）の値 "YYYY-MM-DDTHH:MM"
+const toLocalInput = (t) => {
+  const d = new Date(t), z = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+};
+const fromLocalInput = (v) => { const t = new Date(v).getTime(); return Number.isFinite(t) ? t : null; };
+const fullDate = (t) => `${new Date(t).getFullYear()}/${shortDate(t)}`;
+
+function Parties({ me, tick, registerSaver }) {
+  const [list, setList] = useState(null); // null = 読み込み中
+  const [err, setErr] = useState("");
+  const [image, setImage] = useState(null); // 縮小済みの data URL
+  const [memo, setMemo] = useState("");
+  const [author, setAuthor] = useState(me.name);       // 投稿者名（書き換えられる）
+  const [postedAt, setPostedAt] = useState(() => toLocalInput(Date.now())); // 投稿日時（変えられる）
+  const [timeTouched, setTimeTouched] = useState(false); // 日時を自分で変えたか（変えていなければ画像を選んだ時刻にする）
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null);
+  const [confirmId, setConfirmId] = useState(null);
+  const [view, setView] = useState(null); // 拡大表示中の1枚
+  const fileRef = useRef(null);
+
+  useEffect(() => {
+    if (!view) return undefined;
+    const esc = (e) => e.key === "Escape" && setView(null);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [view]);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api("/parties");
+      if (!Array.isArray(r.parties)) { setList([]); setErr("準備中です。サーバーの更新が終わると使えます"); return; }
+      setList(r.parties); setErr("");
+    }
+    catch (e) { setErr(e.message); setList((l) => l || []); }
+  }, []);
+  useEffect(() => { load(); }, [load, tick]);
+
+  const choose = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = ""; // 同じ画像をもう一度選べるように
+    if (!f) return;
+    setErr(""); setBusy(true);
+    try {
+      setImage(await shrinkImage(f));
+      if (!timeTouched) setPostedAt(toLocalInput(Date.now()));
+    } catch (x) { setErr(x.message); }
+    setBusy(false);
+  };
+
+  const send = async () => {
+    const at = fromLocalInput(postedAt);
+    if (at === null) throw new Error("投稿日時を入れてください");
+    const body = { image, memo, author: author.trim() || me.name, postedAt: at };
+    const p = (await api("/parties", { method: "POST", body })).party;
+    setList((l) => [p, ...(l || [])].sort((a, b) => b.postedAt - a.postedAt || b.createdAt - a.createdAt));
+    setImage(null); setMemo(""); setTimeTouched(false); setPostedAt(toLocalInput(Date.now()));
+    return p;
+  };
+
+  const upload = async () => {
+    if (!image || busy) return;
+    setBusy(true); setErr("");
+    try {
+      const p = await send();
+      setDone(`${p.author}・${fullDate(p.postedAt)}${p.memo ? `\n${p.memo}` : ""}`);
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+
+  // 画像を選んだままなら、右上の「すべて更新」でもアップロードする
+  usePendingSaver(registerSaver, "parties", image ? async () => {
+    try { const p = await send(); return { text: `攻略パーティー：${p.memo || "画像"}` }; }
+    catch (e) { setErr(e.message); return { error: e.message }; }
+  } : null);
+
+  const remove = async (p) => {
+    setConfirmId(null);
+    try { await api(`/parties/${p.id}`, { method: "DELETE" }); setList((l) => l.filter((x) => x.id !== p.id)); }
+    catch (e) { setErr(e.message); }
+  };
+  const canRemove = (p) => p.memberId === me.id || canDelete(me);
+
+  return (
+    <>
+      <section className="gr-panel gr-narrow">
+        <div className="gr-ttl">▸ 攻略パーティーを載せる</div>
+        <p className="gr-lead" style={{ marginTop: -6, marginBottom: 12 }}>パーティーの虫眼鏡マークのスクショを添付する</p>
+        <input ref={fileRef} id="gr-ptfile" className="gr-file" type="file" accept="image/*" onChange={choose} />
+        <label className="gr-pick" htmlFor="gr-ptfile">
+          {busy && !image ? "読み込み中…" : image
+            ? <img src={image} alt="アップロードする画像" />
+            : <span>📷 画像を選ぶ<br /><small>スマホのスクリーンショットもそのまま選べます</small></span>}
+        </label>
+        {image && (
+          <div className="gr-btnrow" style={{ justifyContent: "flex-end", marginTop: 8 }}>
+            <button className="gr-btn sm" onClick={() => fileRef.current?.click()}>別の画像にする</button>
+            <button className="gr-btn sm" onClick={() => setImage(null)}>やめる</button>
+          </div>
+        )}
+        <div className="gr-field-row gr-ptmeta" style={{ marginTop: 12 }}>
+          <label className="gr-field">
+            <span>投稿者名</span>
+            <input value={author} maxLength={16} onChange={(e) => setAuthor(e.target.value)} placeholder={me.name} />
+          </label>
+          <label className="gr-field">
+            <span>投稿日時</span>
+            <input type="datetime-local" value={postedAt}
+              onChange={(e) => { setPostedAt(e.target.value); setTimeTouched(true); }} />
+          </label>
+        </div>
+        <label className="gr-field">
+          <span>メモ（ボス名・ひとことなど。なくても可）</span>
+          <input value={memo} maxLength={60} onChange={(e) => setMemo(e.target.value)} placeholder="例：オロチ 物理パ"
+            onKeyDown={(e) => e.key === "Enter" && upload()} />
+        </label>
+        {err && <div className="gr-err">⚠ {err}</div>}
+        <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
+          <button className="gr-btn gold" disabled={!image || busy} onClick={upload}>{busy && image ? "アップロード中…" : "アップロード"}</button>
+        </div>
+        <div className="gr-hint">
+          <b>投稿者名</b>と<b>投稿日時</b>が一緒に残ります（最初は自分の名前と今の日時。書き換えられます）。画像はギルドのメンバー全員に見えます。
+        </div>
+      </section>
+
+      <section className="gr-panel">
+        <div className="gr-ttl">▸ 攻略パーティー
+          <span className="sp" style={{ fontFamily: "var(--body)", fontSize: 11 }}>{list ? `${list.length}件` : ""}</span>
+        </div>
+        {list === null ? (
+          <div className="gr-empty"><div className="pix">NOW LOADING...</div></div>
+        ) : list.length === 0 ? (
+          <div className="gr-empty"><div className="pix">まだありません</div>上から攻略パーティーの画像を載せてください</div>
+        ) : (
+          <div className="gr-ptgrid">
+            {list.map((p) => (
+              <div key={p.id} className={`gr-ptcard ${p.memberId === me.id ? "mine" : ""}`}>
+                <button className="gr-ptimg" onClick={() => setView(p)} aria-label={`${p.memo || "攻略パーティー"}を大きく表示`}>
+                  <img src={p.url} alt={p.memo || "攻略パーティー"} loading="lazy" />
+                </button>
+                <div className="gr-ptbody">
+                  {p.memo && <div className="memo">{p.memo}</div>}
+                  {p.uploader !== p.author && <div className="up">載せた人：{p.uploader}</div>}
+                  <div className="by">
+                    <span>{p.author}{p.memberId === me.id && "（自分）"}</span>
+                    <span className="at">{fullDate(p.postedAt)}</span>
+                    {canRemove(p) && (
+                      <span className="sp">
+                        {confirmId === p.id ? (
+                          <span className="gr-confirm">
+                            <button className="gr-btn sm danger" onClick={() => remove(p)}>削除</button>
+                            <button className="gr-btn sm" onClick={() => setConfirmId(null)}>やめる</button>
+                          </span>
+                        ) : (
+                          <button className="gr-xbtn" onClick={() => setConfirmId(p.id)} aria-label="この画像を削除">×</button>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="gr-hint">画像をタップすると大きく表示します。削除できるのは載せた本人とギルドマスターだけです。</div>
+      </section>
+
+      {view && (
+        <div className="gr-viewer" onClick={() => setView(null)} role="dialog" aria-modal="true" aria-label="攻略パーティーの画像">
+          <div style={{ textAlign: "center" }}>
+            <img src={view.url} alt={view.memo || "攻略パーティー"} />
+            <div className="cap">{view.memo && <>{view.memo}<br /></>}{view.author}・{fullDate(view.postedAt)}</div>
+            <button className="gr-btn" onClick={() => setView(null)}>閉じる</button>
+          </div>
+        </div>
+      )}
+      {done && <Notice text="アップロードしました" sub={done} onClose={() => setDone(null)} />}
+    </>
+  );
+}
+
 /* ===================== 本体 ===================== */
 
 export default function RaidSync() {
@@ -1436,6 +1675,7 @@ export default function RaidSync() {
     if (get) savers.current[name] = get; else delete savers.current[name];
   }, []);
   const [refreshed, setRefreshed] = useState(null); // { at, saved: [...] }
+  const [partyTick, setPartyTick] = useState(0); // 増やすと攻略パーティーの一覧を読み直す
   const refreshByButton = async () => {
     if (document.activeElement?.blur) document.activeElement.blur(); // 打ちかけの数字欄を確定させる
     await new Promise((r) => setTimeout(r, 0));
@@ -1448,6 +1688,7 @@ export default function RaidSync() {
       if (r.error) errors.push(r.error); else saved.push(r.text);
     }
     const ok = await refresh(true);
+    setPartyTick((t) => t + 1); // 攻略パーティーの一覧も読み直す
     setBusy(false);
     if (errors.length) return setErr(`保存できなかった入力があります：${errors.join(" / ")}`);
     if (!ok) return setErr("サーバーにつながりませんでした。接続を確認して更新してください。");
@@ -1710,9 +1951,13 @@ export default function RaidSync() {
             onClick={() => { setTab("items"); refresh(); }}>在庫</button>
           <button className="gr-tab" aria-current={tab === "progress" ? "page" : undefined}
             onClick={() => { setTab("progress"); setEditing(null); refresh(); }}>進捗度</button>
+          <button className="gr-tab" aria-current={tab === "parties" ? "page" : undefined}
+            onClick={() => { setTab("parties"); setEditing(null); setPartyTick((t) => t + 1); }}>攻略パーティー</button>
         </nav>
 
-        {tab === "progress" ? null : editing ? (
+        {tab === "parties" ? (
+          <Parties me={me} tick={partyTick} registerSaver={registerSaver} />
+        ) : tab === "progress" ? null : editing ? (
           <RaidForm
             initial={editing === "new" ? null : editing}
             onSave={commitRaid}
