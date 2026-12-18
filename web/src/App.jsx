@@ -562,12 +562,12 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
   padding: 10px 14px; margin-bottom: 14px;
 }
 .gr-pnow .lv { font-family: var(--num); font-weight: 700; font-size: 22px; color: var(--lvc, var(--violet)); }
-.gr-pnow .pc { font-family: var(--num); font-weight: 700; font-size: 34px; color: var(--gold); line-height: 1.1; }
+.gr-pnow .pc { font-family: var(--num); font-weight: 700; font-size: 34px; color: var(--lvc, var(--gold)); line-height: 1.1; }
 .gr-pnow .pc small { font-size: 18px; margin-left: 2px; }
 .gr-pnow .st { margin-left: auto; font-size: 12px; font-weight: 800; color: var(--muted); }
 .gr-prow { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .gr-prow > span { width: 34px; flex-shrink: 0; font-size: 12.5px; font-weight: 800; }
-.gr-prow input[type=range] { flex: 1; min-width: 0; height: 32px; accent-color: var(--gold); }
+.gr-prow input[type=range] { flex: 1; min-width: 0; height: 32px; accent-color: var(--lvc, var(--gold)); }
 .gr-prow input[type=number] {
   width: 62px; flex-shrink: 0; border: 2.5px solid var(--line); border-radius: 10px; background: #fff;
   padding: 6px 4px; text-align: right; color: var(--text);
@@ -1479,7 +1479,7 @@ function Progress({ me, members, onSave, registerSaver }) {
 
   return (
     <div className="gr-cols split">
-      <section className="gr-panel">
+      <section className={`gr-panel lv${level}`}>
         <div className="gr-ttl">▸ 自分の進捗度</div>
 
         <div className="gr-seg" role="group" aria-label="レベル">
