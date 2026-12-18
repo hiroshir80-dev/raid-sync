@@ -257,6 +257,16 @@ const CSS = `
 .gr-field input:focus { outline: 3px solid var(--sky); outline-offset: 1px; }
 .gr-field-row { display: flex; gap: 10px; }
 .gr-field-row .gr-field { flex: 1; }
+/* 日付は時刻より文字が長いので広くとる（スマホ幅で末尾が欠けないように） */
+.gr-field-row .gr-field.wide { flex: 1.6; }
+@media (max-width: 400px) {
+  .gr-field-row { gap: 8px; }
+  .gr-field-row .gr-field input { padding-left: 10px; padding-right: 8px; }
+}
+@media (max-width: 340px) {
+  .gr-field-row .gr-field.wide { flex: 1.4; }
+  .gr-field-row .gr-field input { padding-left: 8px; padding-right: 6px; }
+}
 
 /* --- カレンダー --- */
 .gr-cal-head { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
@@ -878,13 +888,13 @@ function RaidForm({ initial, onSave, onCancel, canChangePeriod = true, saving = 
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="例：オロチ討伐" maxLength={24} />
       </label>
       <div className="gr-field-row">
-        <label className="gr-field"><span>開始日</span>
+        <label className="gr-field wide"><span>開始日</span>
           <input type="date" value={start} disabled={lockPeriod || confirm} onChange={(e) => setStart(e.target.value)} /></label>
         <label className="gr-field"><span>開始時刻</span>
           <input type="time" value={startTime} disabled={lockPeriod || confirm} onChange={(e) => setStartTime(e.target.value)} /></label>
       </div>
       <div className="gr-field-row">
-        <label className="gr-field"><span>終了日</span>
+        <label className="gr-field wide"><span>終了日</span>
           <input type="date" value={end} disabled={lockPeriod || confirm} onChange={(e) => setEnd(e.target.value)} /></label>
         <label className="gr-field"><span>終了時刻</span>
           <input type="time" value={endTime} disabled={lockPeriod || confirm} onChange={(e) => setEndTime(e.target.value)} /></label>
