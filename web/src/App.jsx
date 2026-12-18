@@ -455,6 +455,14 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
 .gr-acc-lead b { color: var(--rose); }
 .gr-acc-del { margin-top: 14px; padding-top: 12px; border-top: 2px dashed var(--line-soft); text-align: right; }
 .gr-acc-del .gr-acc-lead, .gr-acc-del .gr-err { text-align: left; }
+.gr-reset {
+  margin-top: 12px; padding: 12px 14px; border: 2.5px solid var(--line); border-radius: 14px;
+  background: #fff4f4; box-shadow: 3px 3px 0 var(--line);
+}
+.gr-reset .t { font-weight: 900; color: var(--rose); font-size: 14px; margin-bottom: 6px; }
+.gr-reset ul { margin: 0 0 6px; padding-left: 1.2em; }
+.gr-reset li { list-style: disc; font-size: 13px; line-height: 1.8; }
+.gr-reset p { font-size: 12.5px; color: var(--muted); margin: 0 0 4px; }
 .gr-acc-csv { margin-top: 14px; padding-top: 12px; border-top: 2px dashed var(--line-soft); }
 .gr-acc-csv .gr-btnrow { flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .gr-acc-csv .gr-acc-lead { margin: 0; }
@@ -833,21 +841,28 @@ function Gate({ members, onEnter, onCreate }) {
 }
 
 
-function RaidForm({ initial, onSave, onCancel }) {
+function RaidForm({ initial, onSave, onCancel, canChangePeriod = true, saving = false }) {
   const [name, setName] = useState(initial?.name || "");
   const [start, setStart] = useState(initial?.start || dateKey(new Date()));
   const [end, setEnd] = useState(initial?.end || dateKey(new Date(Date.now() + 6 * 86400000)));
   const [startTime, setStartTime] = useState(initial ? startTimeOf(initial) : DEFAULT_START_TIME);
   const [endTime, setEndTime] = useState(initial ? endTimeOf(initial) : DEFAULT_END_TIME);
   const [err, setErr] = useState("");
+  const [confirm, setConfirm] = useState(false); // 期間を変えるときのリセット確認
+  const lockPeriod = !!initial && !canChangePeriod;
+  const periodChanged = !!initial && (start !== initial.start || end !== initial.end
+    || startTime !== startTimeOf(initial) || endTime !== endTimeOf(initial));
 
   const submit = () => {
     if (!start || !end || !startTime || !endTime) return setErr("開催期間を日付と時刻で入力してください");
     if (`${end} ${endTime}` <= `${start} ${startTime}`) return setErr("終了日時は開始日時より後にしてください");
     if (daysBetween(start, end) > 30) return setErr("期間が長すぎます。31日以内で設定してください");
     setErr("");
+    if (periodChanged) return setConfirm(true);
     onSave({ name: name.trim() || "レイドバトル", start, end, startTime, endTime });
   };
+  const saveWithReset = () =>
+    onSave({ name: name.trim() || "レイドバトル", start, end, startTime, endTime, confirmReset: true });
 
   return (
     <section className="gr-panel gr-narrow">
@@ -864,21 +879,42 @@ function RaidForm({ initial, onSave, onCancel }) {
       </label>
       <div className="gr-field-row">
         <label className="gr-field"><span>開始日</span>
-          <input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+          <input type="date" value={start} disabled={lockPeriod || confirm} onChange={(e) => setStart(e.target.value)} /></label>
         <label className="gr-field"><span>開始時刻</span>
-          <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} /></label>
+          <input type="time" value={startTime} disabled={lockPeriod || confirm} onChange={(e) => setStartTime(e.target.value)} /></label>
       </div>
       <div className="gr-field-row">
         <label className="gr-field"><span>終了日</span>
-          <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+          <input type="date" value={end} disabled={lockPeriod || confirm} onChange={(e) => setEnd(e.target.value)} /></label>
         <label className="gr-field"><span>終了時刻</span>
-          <input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></label>
+          <input type="time" value={endTime} disabled={lockPeriod || confirm} onChange={(e) => setEndTime(e.target.value)} /></label>
       </div>
+      {lockPeriod && <div className="gr-hint" style={{ marginTop: 0 }}>開催期間を変えられるのはギルドマスターだけです。レイド名は変えられます。</div>}
+      {initial && !lockPeriod && !confirm && (
+        <div className="gr-hint" style={{ marginTop: 0 }}>開催期間を変えると、日程・在庫・進捗度・攻略パーティーがすべてリセットされます。</div>
+      )}
 
-      <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
-        {onCancel && <button className="gr-btn" onClick={onCancel}>キャンセル</button>}
-        <button className="gr-btn gold" onClick={submit}>{initial ? "変更を保存" : "この期間で始める"}</button>
-      </div>
+      {confirm ? (
+        <div className="gr-reset" role="alert">
+          <div className="t">⚠ 開催期間を変えると、次のものがすべて消えます</div>
+          <ul>
+            <li>この開催の共鳴の日程（全員分）</li>
+            <li>この開催の在庫（全員分）</li>
+            <li>全員の進捗度</li>
+            <li>攻略パーティーの画像（全部）</li>
+          </ul>
+          <p>新しい期間：{start} {startTime} 〜 {end} {endTime}</p>
+          <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
+            <button className="gr-btn" disabled={saving} onClick={() => setConfirm(false)}>やめる</button>
+            <button className="gr-btn danger" disabled={saving} onClick={saveWithReset}>{saving ? "リセット中…" : "リセットして保存"}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
+          {onCancel && <button className="gr-btn" onClick={onCancel}>キャンセル</button>}
+          <button className="gr-btn gold" onClick={submit}>{initial ? "変更を保存" : "この期間で始める"}</button>
+        </div>
+      )}
       <div className="gr-hint">登録した開催はギルド全員に共有されます。<b>1週間ほど</b>が目安です。</div>
     </section>
   );
@@ -1903,7 +1939,30 @@ export default function RaidSync() {
     catch (e) { setMembers(before); setErr(e.message); }
   };
 
+  // 開催期間を変えたとき：サーバーでリセットしてから、すべて読み直す
+  const [resetting, setResetting] = useState(false);
+  const [resetN, setResetN] = useState(0); // 増やすと在庫・進捗度の打ちかけを捨てて作り直す
+  const [resetDone, setResetDone] = useState(null);
+  const commitRaidWithReset = async (data) => {
+    const next = { ...editing, ...data };
+    setResetting(true);
+    try {
+      await putRaid(next);
+      await refresh(true);
+      setResetN((n) => n + 1);
+      setPartyTick((t) => t + 1);
+      setEditing(null);
+      setErr("");
+      setResetDone(`新しい期間：${periodLabel({ ...next })}`);
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const commitRaid = async (data) => {
+    if (data.confirmReset) return commitRaidWithReset(data);
     const isNew = editing === "new";
     const next = isNew ? { id: newId("r_"), ...data } : { ...editing, ...data };
     const before = raids;
@@ -2073,6 +2132,7 @@ export default function RaidSync() {
             initial={editing === "new" ? null : editing}
             onSave={commitRaid}
             onCancel={() => setEditing(null)}
+            canChangePeriod={canDelete(me)} saving={resetting}
           />
         ) : tab === "raids" ? (
           <RaidList
@@ -2125,12 +2185,12 @@ export default function RaidSync() {
         {raid && (
           <div hidden={tab !== "items" || !!editing}>
             <div className="gr-cols">
-              <Items key={raidId} raidId={raidId} me={me} members={members} onPatch={patchMyRaid} onRefresh={reloadState} onRemoveMember={removeMember} registerSaver={registerSaver} />
+              <Items key={`${raidId}-${resetN}`} raidId={raidId} me={me} members={members} onPatch={patchMyRaid} onRefresh={reloadState} onRemoveMember={removeMember} registerSaver={registerSaver} />
             </div>
           </div>
         )}
         <div hidden={tab !== "progress"}>
-          <Progress me={me} members={members} onSave={saveProgress} registerSaver={registerSaver} />
+          <Progress key={resetN} me={me} members={members} onSave={saveProgress} registerSaver={registerSaver} />
         </div>
 
         <div className="gr-foot">
@@ -2139,6 +2199,10 @@ export default function RaidSync() {
         </div>
       </div>
 
+      {resetDone && (
+        <Notice text="期間を変更してリセットしました" onClose={() => setResetDone(null)}
+          sub={`${resetDone}\n日程・在庫・進捗度・攻略パーティーは空になりました`} />
+      )}
       {refreshed && (
         <Notice text="更新が完了しました" onClose={closeRefreshed}
           sub={[...(refreshed.saved.length ? ["保存した入力", ...refreshed.saved, ""] : []),

@@ -209,8 +209,33 @@ app.post("/api/logout", auth, (req, res) => {
   res.json({ ok: true });
 });
 
+// 開催期間を変えたときのリセット：その開催の日程と在庫、全員の進捗度、攻略パーティーの画像を消す。
+// 消す前の DB と画像は backups/reset-<日時>/ に控える
+const BACKUP_DIR = process.env.BACKUP_DIR || path.join(path.dirname(DB_PATH), "backups");
+const RESET_CONFIRM = "開催期間を変えると、この開催の日程と在庫、全員の進捗度、攻略パーティーの画像がすべて消えます。確認してから保存してください";
+async function resetForNewPeriod(raidId, applyRaid) {
+  const stamp = new Date(Date.now() + 9 * 3600000).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15); // 日本時間
+  const dir = path.join(BACKUP_DIR, `reset-${stamp}`);
+  fs.mkdirSync(path.join(dir, "uploads"), { recursive: true });
+  await db.backup(path.join(dir, "raid-sync.db"));
+  const files = db.transaction(() => {
+    applyRaid();
+    db.prepare("DELETE FROM member_raids WHERE raid_id = ?").run(raidId);
+    db.prepare("UPDATE members SET prog_level=NULL, prog_min=NULL, prog_max=NULL, prog_at=NULL").run();
+    const list = db.prepare("SELECT file FROM parties").all().map((p) => p.file);
+    db.prepare("DELETE FROM parties").run();
+    return list;
+  })();
+  for (const f of files) {
+    const from = path.join(UPLOAD_DIR, f), to = path.join(dir, "uploads", f);
+    try { fs.renameSync(from, to); }
+    catch { try { fs.copyFileSync(from, to); fs.rmSync(from, { force: true }); } catch { /* 画像がないときは何もしない */ } }
+  }
+  return dir;
+}
+
 // 開催の作成・更新
-app.put("/api/raids/:id", auth, (req, res) => {
+app.put("/api/raids/:id", auth, async (req, res) => {
   const { id } = req.params;
   const { name, start, end } = req.body;
   const startTime = req.body.startTime || "00:00";
@@ -223,10 +248,27 @@ app.put("/api/raids/:id", auth, (req, res) => {
   if (`${end} ${endTime}` <= `${start} ${startTime}`) {
     return res.status(400).json({ error: "終了日時は開始日時より後にしてください" });
   }
-  const exists = db.prepare("SELECT 1 FROM raids WHERE id = ?").get(id);
+  const exists = db.prepare("SELECT * FROM raids WHERE id = ?").get(id);
   if (exists) {
-    db.prepare("UPDATE raids SET name=?, start=?, end=?, start_time=?, end_time=? WHERE id=?")
+    const update = () => db.prepare("UPDATE raids SET name=?, start=?, end=?, start_time=?, end_time=? WHERE id=?")
       .run(name, start, end, startTime, endTime, id);
+    const periodChanged = exists.start !== start || exists.end !== end
+      || (exists.start_time || "00:00") !== startTime || (exists.end_time || "23:59") !== endTime;
+    if (!periodChanged) {
+      update();
+    } else {
+      if (!canDelete(req.member)) {
+        return res.status(403).json({ error: "開催期間を変えられるのはギルドマスターだけです" });
+      }
+      if (req.body.confirmReset !== true) return res.status(409).json({ error: RESET_CONFIRM, needConfirm: true });
+      try {
+        const dir = await resetForNewPeriod(id, update);
+        console.log(`開催期間の変更でリセット（${req.member.name}）。控え: ${dir}`);
+      } catch (e) {
+        console.error("リセットに失敗", e);
+        return res.status(500).json({ error: "リセットに失敗しました。もう一度お試しください" });
+      }
+    }
   } else {
     db.prepare(`
       INSERT INTO raids (id, name, start, end, start_time, end_time, created_by, created_at)
