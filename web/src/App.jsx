@@ -552,13 +552,16 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
   flex: 1; min-height: 48px; border-radius: 14px; border: 2.5px solid var(--line);
   background: #fff; color: var(--muted); font-family: var(--num); font-weight: 700; font-size: 22px;
 }
-.gr-seg button[aria-pressed="true"] { background: var(--violet); color: #fff; box-shadow: 2px 2px 0 var(--line); }
+/* レベルごとの色（Lv4 は青、Lv5 はピンク）。印・ボタン・バーで同じ色を使う */
+.gr .lv4 { --lvc: #1677b5; --lvb1: #5cc0f2; --lvb2: #2a9be0; }
+.gr .lv5 { --lvc: #d6246f; --lvb1: #ff6aab; --lvb2: #ff4f9a; }
+.gr-seg button[aria-pressed="true"] { background: var(--lvc, var(--violet)); color: #fff; box-shadow: 2px 2px 0 var(--line); }
 .gr-pnow {
   display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
   background: var(--surface-2); border: 2.5px solid var(--line); border-radius: 16px;
   padding: 10px 14px; margin-bottom: 14px;
 }
-.gr-pnow .lv { font-family: var(--num); font-weight: 700; font-size: 22px; color: var(--violet); }
+.gr-pnow .lv { font-family: var(--num); font-weight: 700; font-size: 22px; color: var(--lvc, var(--violet)); }
 .gr-pnow .pc { font-family: var(--num); font-weight: 700; font-size: 34px; color: var(--gold); line-height: 1.1; }
 .gr-pnow .pc small { font-size: 18px; margin-left: 2px; }
 .gr-pnow .st { margin-left: auto; font-size: 12px; font-weight: 800; color: var(--muted); }
@@ -577,7 +580,7 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
 }
 .gr-pband {
   position: absolute; top: 0; bottom: 0; min-width: 4px; border-radius: 999px;
-  background: repeating-linear-gradient(-45deg, #ff6aab 0 8px, #ff4f9a 8px 16px);
+  background: repeating-linear-gradient(-45deg, var(--lvb1, #ff6aab) 0 8px, var(--lvb2, #ff4f9a) 8px 16px);
 }
 .gr-ptick { display: flex; justify-content: space-between; font-family: var(--num); font-size: 11px; color: var(--muted); margin: 3px 2px 0; }
 .gr-plist li { padding: 11px 2px; border-bottom: 2px dashed var(--line-soft); }
@@ -585,7 +588,7 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
 .gr-plist .hd { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .gr-plist .nm { font-weight: 800; font-size: 14px; word-break: break-all; }
 .gr-plist .lv {
-  font-family: var(--num); font-weight: 700; font-size: 13px; color: #fff; background: var(--violet);
+  font-family: var(--num); font-weight: 700; font-size: 13px; color: #fff; background: var(--lvc, var(--violet));
   border-radius: 999px; padding: 1px 9px; flex-shrink: 0;
 }
 .gr-plist .pc { margin-left: auto; font-family: var(--num); font-weight: 700; font-size: 18px; color: var(--text); white-space: nowrap; }
@@ -1398,9 +1401,9 @@ const shortDate = (t) => {
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-function ProgBar({ min, max, label }) {
+function ProgBar({ min, max, label, level }) {
   return (
-    <div className="gr-pbar" role="img" aria-label={label}>
+    <div className={`gr-pbar lv${level}`} role="img" aria-label={label}>
       <span className="gr-pband" style={{ left: `${min}%`, width: `${max - min}%` }} />
     </div>
   );
@@ -1481,12 +1484,12 @@ function Progress({ me, members, onSave, registerSaver }) {
 
         <div className="gr-seg" role="group" aria-label="レベル">
           {PROG_LEVELS.map((lv) => (
-            <button key={lv} aria-pressed={level === lv} onClick={() => { setLevel(lv); setMsg(null); setTouched(true); }}>Lv{lv}</button>
+            <button key={lv} className={`lv${lv}`} aria-pressed={level === lv} onClick={() => { setLevel(lv); setMsg(null); setTouched(true); }}>Lv{lv}</button>
           ))}
         </div>
 
         <div className="gr-pnow">
-          <span className="lv">Lv{level}</span>
+          <span className={`lv lv${level}`}>Lv{level}</span>
           <span className="pc">{min === max ? min : `${min}〜${max}`}<small>%</small></span>
           <span className="st">{saved ? (dirty ? "未保存" : `保存済み ${shortDate(saved.at)}`) : "未入力"}</span>
         </div>
@@ -1506,7 +1509,7 @@ function Progress({ me, members, onSave, registerSaver }) {
           <em>%</em>
         </div>
 
-        <ProgBar min={min} max={max} label={`Lv${level} ${pctLabel({ min, max })}`} />
+        <ProgBar min={min} max={max} level={level} label={`Lv${level} ${pctLabel({ min, max })}`} />
         <div className="gr-ptick"><span>0</span><span>50</span><span>100%</span></div>
 
         {msg && <div className={msg.ok ? "gr-ok" : "gr-err"} style={{ marginTop: 12, marginBottom: 0 }}>{msg.ok ? "✓" : "⚠"} {msg.text}</div>}
@@ -1538,10 +1541,10 @@ function Progress({ me, members, onSave, registerSaver }) {
               <li key={m.id} className={m.id === me.id ? "me" : ""}>
                 <div className="hd">
                   <span className="nm">{m.name}{m.id === me.id && "（自分）"}</span>
-                  <span className="lv">Lv{p.level}</span>
+                  <span className={`lv lv${p.level}`}>Lv{p.level}</span>
                   <span className="pc">{pctLabel(p)}</span>
                 </div>
-                <ProgBar min={p.min} max={p.max} label={`${m.name} Lv${p.level} ${pctLabel(p)}`} />
+                <ProgBar min={p.min} max={p.max} level={p.level} label={`${m.name} Lv${p.level} ${pctLabel(p)}`} />
                 <div className="dt" style={{ textAlign: "right", marginTop: 3 }}>{shortDate(p.at)} 更新</div>
               </li>
             );
