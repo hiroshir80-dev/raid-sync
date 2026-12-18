@@ -169,6 +169,18 @@ const CSS = `
 .gr-ptbody .by { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; font-weight: 800; color: var(--text); }
 .gr-ptbody .by .at { font-family: var(--num); font-weight: 600; color: var(--muted); }
 .gr-ptbody .by .sp { margin-left: auto; }
+.gr-ptbody .memo-row { display: flex; align-items: flex-start; gap: 8px; }
+.gr-ptbody .memo-row .memo { flex: 1; min-width: 0; }
+.gr-ptbody .memo.none { color: #c6bcd9; font-weight: 700; font-size: 13px; }
+.gr-editbtn {
+  flex-shrink: 0; background: #fff; border: 2px solid var(--line-soft); color: var(--violet);
+  border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 800; min-height: 30px;
+}
+.gr-editbtn:hover { border-color: var(--violet); }
+.gr-ptedit input {
+  width: 100%; border: 2.5px solid var(--line); border-radius: 10px; padding: 8px 10px;
+  font-family: var(--body); font-weight: 700; font-size: 16px; color: var(--text); background: #fff;
+}
 .gr-ptbody .up { font-size: 11.5px; font-weight: 700; color: var(--muted); }
 /* 日時の入力欄：iPhone の Safari は幅の指定を無視して中身の幅に広がるので、見た目の既定を外して枠に収める */
 .gr-ptmeta .gr-field { min-width: 0; }
@@ -1478,6 +1490,8 @@ function Parties({ me, tick, registerSaver }) {
   const [done, setDone] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
   const [view, setView] = useState(null); // 拡大表示中の1枚
+  const [editing, setEditing] = useState(null); // { id, memo } メモを書き換え中の1枚
+  const [editErr, setEditErr] = useState("");
   const fileRef = useRef(null);
 
   useEffect(() => {
@@ -1542,6 +1556,16 @@ function Parties({ me, tick, registerSaver }) {
   };
   const canRemove = (p) => p.memberId === me.id || canDelete(me);
 
+  // メモ（名前）を変える
+  const saveMemo = async () => {
+    if (!editing) return;
+    try {
+      const { party } = await api(`/parties/${editing.id}`, { method: "PATCH", body: { memo: editing.memo } });
+      setList((l) => l.map((x) => (x.id === party.id ? party : x)));
+      setEditing(null); setEditErr("");
+    } catch (e) { setEditErr(e.message); }
+  };
+
   return (
     <>
       <section className="gr-panel gr-narrow">
@@ -1600,7 +1624,27 @@ function Parties({ me, tick, registerSaver }) {
                   <img src={p.url} alt={p.memo || "攻略パーティー"} loading="lazy" />
                 </button>
                 <div className="gr-ptbody">
-                  {p.memo && <div className="memo">{p.memo}</div>}
+                  {editing?.id === p.id ? (
+                    <div className="gr-ptedit">
+                      <input value={editing.memo} maxLength={60} autoFocus aria-label="メモ（名前）"
+                        placeholder="例：オロチ 物理パ"
+                        onChange={(e) => setEditing({ ...editing, memo: e.target.value })}
+                        onKeyDown={(e) => { if (e.key === "Enter") saveMemo(); if (e.key === "Escape") setEditing(null); }} />
+                      {editErr && <div className="gr-err" style={{ margin: "6px 0 0" }}>⚠ {editErr}</div>}
+                      <div className="gr-btnrow" style={{ justifyContent: "flex-end", marginTop: 6 }}>
+                        <button className="gr-btn sm" onClick={() => { setEditing(null); setEditErr(""); }}>やめる</button>
+                        <button className="gr-btn sm gold" onClick={saveMemo}>保存</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="memo-row">
+                      {p.memo ? <div className="memo">{p.memo}</div> : <div className="memo none">メモなし</div>}
+                      {canRemove(p) && (
+                        <button className="gr-editbtn" onClick={() => { setEditing({ id: p.id, memo: p.memo }); setEditErr(""); }}
+                          aria-label={`${p.memo || "この画像"}のメモを変更`}>✎ 変更</button>
+                      )}
+                    </div>
+                  )}
                   {p.uploader !== p.author && <div className="up">載せた人：{p.uploader}</div>}
                   <div className="by">
                     <span>{p.author}{p.memberId === me.id && "（自分）"}</span>
@@ -1623,7 +1667,7 @@ function Parties({ me, tick, registerSaver }) {
             ))}
           </div>
         )}
-        <div className="gr-hint">画像をタップすると大きく表示します。削除できるのは載せた本人とギルドマスターだけです。</div>
+        <div className="gr-hint">画像をタップすると大きく表示します。メモの変更と削除ができるのは載せた本人とギルドマスターだけです。</div>
       </section>
 
       {view && (

@@ -408,6 +408,19 @@ app.get("/api/parties/:id/image", (req, res) => {
   res.sendFile(path.join(UPLOAD_DIR, p.file));
 });
 
+// メモ（名前）の変更。できるのは載せた本人と、ギルドマスター・許可されたメンバー
+app.patch("/api/parties/:id", auth, (req, res) => {
+  const p = db.prepare("SELECT * FROM parties WHERE id = ?").get(req.params.id);
+  if (!p) return res.status(404).json({ error: "見つかりません" });
+  if (p.member_id !== req.member.id && !canDelete(req.member)) {
+    return res.status(403).json({ error: "変更できるのは載せた本人とギルドマスターだけです" });
+  }
+  if (typeof req.body.memo !== "string") return res.status(400).json({ error: "メモを入力してください" });
+  const memo = req.body.memo.trim().slice(0, 60);
+  db.prepare("UPDATE parties SET memo = ? WHERE id = ?").run(memo, p.id);
+  res.json({ party: publicParty(db.prepare("SELECT * FROM parties WHERE id = ?").get(p.id)) });
+});
+
 // 削除できるのは載せた本人と、ギルドマスター・許可されたメンバー
 app.delete("/api/parties/:id", auth, (req, res) => {
   const p = db.prepare("SELECT * FROM parties WHERE id = ?").get(req.params.id);
