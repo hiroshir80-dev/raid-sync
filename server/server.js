@@ -59,6 +59,8 @@ for (const col of ["shin_kyomei", "kyomei"]) {
     db.exec(`ALTER TABLE member_raids ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
   }
 }
+// 在庫を最後に変えた日時（ミリ秒）。日程の入力では変わらない。記録前の行は NULL
+if (!mrCols.includes("items_at")) db.exec("ALTER TABLE member_raids ADD COLUMN items_at INTEGER");
 // 開催の開始・終了時刻（HH:MM）。既存の開催は終日扱い
 const raidCols = db.prepare("PRAGMA table_info(raids)").all().map((c) => c.name);
 if (!raidCols.includes("start_time")) {
@@ -113,6 +115,7 @@ const publicMember = (m) => ({
         tsurugi: r.tsurugi,
         shinKyomei: r.shin_kyomei,
         kyomei: r.kyomei,
+        itemsAt: r.items_at,
       }])
   ),
 });
@@ -240,21 +243,25 @@ app.put("/api/me/raids/:raidId", auth, (req, res) => {
     return res.status(404).json({ error: "その開催は見つかりません" });
   }
   const cur = db.prepare("SELECT * FROM member_raids WHERE member_id=? AND raid_id=?")
-    .get(req.member.id, raidId) || { avail: "{}", magatama: 0, tsurugi: 0, shin_kyomei: 0, kyomei: 0 };
+    .get(req.member.id, raidId) || { avail: "{}", magatama: 0, tsurugi: 0, shin_kyomei: 0, kyomei: 0, items_at: null };
   const num = (key, curVal) => (req.body[key] !== undefined ? Number(req.body[key]) || 0 : curVal);
   const avail = req.body.avail !== undefined ? JSON.stringify(req.body.avail) : cur.avail;
   const magatama = num("magatama", cur.magatama);
   const tsurugi = num("tsurugi", cur.tsurugi);
   const shinKyomei = num("shinKyomei", cur.shin_kyomei);
   const kyomei = num("kyomei", cur.kyomei);
+  // 在庫の数字が1つでも変わったときだけ更新日時を付け直す
+  const itemsChanged = magatama !== cur.magatama || tsurugi !== cur.tsurugi
+    || shinKyomei !== cur.shin_kyomei || kyomei !== cur.kyomei;
+  const itemsAt = itemsChanged ? Date.now() : cur.items_at;
   db.prepare(`
-    INSERT INTO member_raids (member_id, raid_id, avail, magatama, tsurugi, shin_kyomei, kyomei)
-    VALUES (?,?,?,?,?,?,?)
+    INSERT INTO member_raids (member_id, raid_id, avail, magatama, tsurugi, shin_kyomei, kyomei, items_at)
+    VALUES (?,?,?,?,?,?,?,?)
     ON CONFLICT(member_id, raid_id) DO UPDATE SET avail=excluded.avail,
       magatama=excluded.magatama, tsurugi=excluded.tsurugi,
-      shin_kyomei=excluded.shin_kyomei, kyomei=excluded.kyomei
-  `).run(req.member.id, raidId, avail, magatama, tsurugi, shinKyomei, kyomei);
-  res.json({ ok: true });
+      shin_kyomei=excluded.shin_kyomei, kyomei=excluded.kyomei, items_at=excluded.items_at
+  `).run(req.member.id, raidId, avail, magatama, tsurugi, shinKyomei, kyomei, itemsAt);
+  res.json({ ok: true, itemsAt });
 });
 
 // 自分の進捗度（レベルと、進捗の幅 下限〜上限 %）。clear: true で未入力に戻す

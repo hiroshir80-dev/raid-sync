@@ -57,6 +57,13 @@ export function openDb(dbPath) {
     memberRaid: db.prepare("SELECT * FROM member_raids WHERE member_id = ? AND raid_id = ?"),
     ensureMemberRaid: db.prepare("INSERT OR IGNORE INTO member_raids (member_id, raid_id) VALUES (?,?)"),
   };
+  // 在庫の更新日時の列（サーバーより先にボットが起動しても書けるように、ここでも足す）
+  const mrCols = db.prepare("PRAGMA table_info(member_raids)").all().map((c) => c.name);
+  if (mrCols.length && !mrCols.includes("items_at")) {
+    try { db.exec("ALTER TABLE member_raids ADD COLUMN items_at INTEGER"); } catch { /* サーバーが同時に足した */ }
+  }
+  const touchItems = db.prepare("UPDATE member_raids SET items_at = ? WHERE member_id = ? AND raid_id = ?");
+
   // 列ごとの UPDATE（列名は STOCK_FIELDS の固定値だけを使う）
   const setColumn = Object.fromEntries(STOCK_FIELDS.map(({ key, column }) => [
     key, db.prepare(`UPDATE member_raids SET ${column} = ? WHERE member_id = ? AND raid_id = ?`),
@@ -88,6 +95,11 @@ export function openDb(dbPath) {
     const before = q.memberRaid.get(memberId, raidId);
     for (const { key } of STOCK_FIELDS) {
       if (patch[key] !== undefined) setColumn[key].run(patch[key], memberId, raidId);
+    }
+    const after = q.memberRaid.get(memberId, raidId);
+    // 在庫の数字が1つでも変わったときだけ更新日時を付け直す
+    if (STOCK_FIELDS.some(({ column }) => before[column] !== after[column])) {
+      touchItems.run(Date.now(), memberId, raidId);
     }
     return { before, after: q.memberRaid.get(memberId, raidId) };
   });

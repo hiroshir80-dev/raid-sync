@@ -326,6 +326,13 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
 .gr-tbl tfoot .num { font-family: var(--disp); font-size: 18px; color: var(--gold); }
 .gr-tbl th, .gr-tbl .num { white-space: nowrap; }
 .gr-tbl td:first-child { word-break: break-all; }
+.gr-tbl td.upd {
+  font-family: var(--num); font-size: 12px; font-weight: 600; color: var(--muted);
+  text-align: right; white-space: nowrap; line-height: 1.25;
+}
+.gr-tbl td.upd .zero { color: #c6bcd9; }
+.gr-tbl th.updh { text-align: right; }
+@media (max-width: 520px) { .gr-tbl th.updh { white-space: normal; line-height: 1.2; } }
 @media (max-width: 520px) {
   .gr-tbl { font-size: 13px; }
   .gr-tbl th, .gr-tbl td { padding-left: 4px; padding-right: 4px; }
@@ -1133,6 +1140,7 @@ function Items({ raidId, me, members, onPatch, onRefresh, onRemoveMember }) {
                 {ITEMS.map(({ key, label }) => (
                   <th key={key} style={{ textAlign: "right" }}>{label}</th>
                 ))}
+                <th className="updh">更新<wbr />日時</th>
                 {canDel && <th style={{ width: 34 }} aria-label="削除" />}
               </tr>
             </thead>
@@ -1149,6 +1157,10 @@ function Items({ raidId, me, members, onPatch, onRefresh, onRemoveMember }) {
                     {ITEMS.map(({ key }) => (
                       <td key={key} className={`num ${!r[key] ? "zero" : ""}`}>{fmtNum(r[key])}</td>
                     ))}
+                    <td className="upd">
+                      {r.itemsAt ? (() => { const [d, t] = shortDate(r.itemsAt).split(" "); return <>{d}<br />{t}</>; })()
+                        : <span className="zero">—</span>}
+                    </td>
                     {canDel && (
                       <td style={{ textAlign: "right" }}>
                         {canDeleteMember(me, m) && (
@@ -1173,6 +1185,7 @@ function Items({ raidId, me, members, onPatch, onRefresh, onRemoveMember }) {
                 {ITEMS.map(({ key }) => (
                   <td key={key} className="num">{fmtNum(totals[key])}</td>
                 ))}
+                <td />
                 {canDel && <td />}
               </tr>
             </tfoot>
@@ -1193,7 +1206,11 @@ function Items({ raidId, me, members, onPatch, onRefresh, onRemoveMember }) {
 const PROG_LEVELS = [4, 5];
 const clampPct = (v) => Math.min(100, Math.max(0, Math.round(Number(v) || 0)));
 const pctLabel = (p) => (p.min === p.max ? `${p.min}%` : `${p.min}〜${p.max}%`);
-const shortDate = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+// 更新日時（例：12/19 14:05）
+const shortDate = (t) => {
+  const d = new Date(t);
+  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
 
 function ProgBar({ min, max, label }) {
   return (
