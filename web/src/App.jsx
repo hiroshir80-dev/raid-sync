@@ -920,7 +920,8 @@ function RaidForm({ initial, onSave, onCancel, canChangePeriod = true, saving = 
   );
 }
 
-function RaidList({ raids, currentId, members, onPick, onNew, onEdit, onDelete }) {
+function RaidList({ raids, currentId, members, onPick, onNew, onEdit, onDelete, canManage = false }) {
+  const [askDelete, setAskDelete] = useState(null); // 削除を確かめている開催の id
   return (
     <section className="gr-panel gr-narrow">
       <div className="gr-ttl">
@@ -950,10 +951,20 @@ function RaidList({ raids, currentId, members, onPick, onNew, onEdit, onDelete }
                   </div>
                   <span className={`gr-state ${s.cls}`}>{s.txt}</span>
                 </button>
-                {r.id === currentId && (
+                {r.id === currentId && askDelete !== r.id && (
                   <div className="gr-btnrow" style={{ marginTop: 7, justifyContent: "flex-end" }}>
-                    <button className="gr-btn sm" onClick={() => onEdit(r)}>期間を編集</button>
-                    <button className="gr-btn sm danger" onClick={() => onDelete(r)}>この開催を削除</button>
+                    <button className="gr-btn sm" onClick={() => onEdit(r)}>{canManage ? "期間を編集" : "名前を編集"}</button>
+                    {canManage && <button className="gr-btn sm danger" onClick={() => setAskDelete(r.id)}>この開催を削除</button>}
+                  </div>
+                )}
+                {r.id === currentId && askDelete === r.id && (
+                  <div className="gr-reset" role="alert">
+                    <div className="t">⚠「{r.name}」を削除しますか？</div>
+                    <p>この開催の共鳴の日程と在庫（全員分）も一緒に消えます。</p>
+                    <div className="gr-btnrow" style={{ justifyContent: "flex-end" }}>
+                      <button className="gr-btn sm" onClick={() => setAskDelete(null)}>やめる</button>
+                      <button className="gr-btn sm danger" onClick={() => { setAskDelete(null); onDelete(r); }}>削除する</button>
+                    </div>
                   </div>
                 )}
               </li>
@@ -2141,6 +2152,7 @@ export default function RaidSync() {
             onNew={() => setEditing("new")}
             onEdit={(r) => setEditing(r)}
             onDelete={dropRaid}
+            canManage={canDelete(me)}
           />
         ) : noRaid ? (
           <div className="gr-panel gr-narrow">

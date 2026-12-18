@@ -213,9 +213,10 @@ app.post("/api/logout", auth, (req, res) => {
 // 消す前の DB と画像は backups/reset-<日時>/ に控える
 const BACKUP_DIR = process.env.BACKUP_DIR || path.join(path.dirname(DB_PATH), "backups");
 const RESET_CONFIRM = "開催期間を変えると、この開催の日程と在庫、全員の進捗度、攻略パーティーの画像がすべて消えます。確認してから保存してください";
+const backupStamp = () => // 日本時間の 20261219-043000
+  new Date(Date.now() + 9 * 3600000).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 async function resetForNewPeriod(raidId, applyRaid) {
-  const stamp = new Date(Date.now() + 9 * 3600000).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15); // 日本時間
-  const dir = path.join(BACKUP_DIR, `reset-${stamp}`);
+  const dir = path.join(BACKUP_DIR, `reset-${backupStamp()}`);
   fs.mkdirSync(path.join(dir, "uploads"), { recursive: true });
   await db.backup(path.join(dir, "raid-sync.db"));
   const files = db.transaction(() => {
@@ -278,8 +279,22 @@ app.put("/api/raids/:id", auth, async (req, res) => {
   res.json(publicRaid(db.prepare("SELECT * FROM raids WHERE id = ?").get(id)));
 });
 
-app.delete("/api/raids/:id", auth, (req, res) => {
-  db.prepare("DELETE FROM raids WHERE id = ?").run(req.params.id);
+// 開催の削除（その開催の全員の日程と在庫も消える）。できるのはギルドマスター・許可されたメンバーだけ。
+// 消す前の DB を backups/delete-<日時>/ に控える
+app.delete("/api/raids/:id", auth, async (req, res) => {
+  if (!canDelete(req.member)) return res.status(403).json({ error: "開催を削除できるのはギルドマスターだけです" });
+  const r = db.prepare("SELECT * FROM raids WHERE id = ?").get(req.params.id);
+  if (!r) return res.json({ ok: true });
+  try {
+    const dir = path.join(BACKUP_DIR, `delete-${backupStamp()}`);
+    fs.mkdirSync(dir, { recursive: true });
+    await db.backup(path.join(dir, "raid-sync.db"));
+    db.prepare("DELETE FROM raids WHERE id = ?").run(r.id);
+    console.log(`開催「${r.name}」を削除（${req.member.name}）。控え: ${dir}`);
+  } catch (e) {
+    console.error("開催の削除に失敗", e);
+    return res.status(500).json({ error: "削除に失敗しました。もう一度お試しください" });
+  }
   res.json({ ok: true });
 });
 
