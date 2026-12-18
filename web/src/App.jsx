@@ -455,6 +455,10 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
 .gr-acc-lead b { color: var(--rose); }
 .gr-acc-del { margin-top: 14px; padding-top: 12px; border-top: 2px dashed var(--line-soft); text-align: right; }
 .gr-acc-del .gr-acc-lead, .gr-acc-del .gr-err { text-align: left; }
+.gr-acc-csv { margin-top: 14px; padding-top: 12px; border-top: 2px dashed var(--line-soft); }
+.gr-acc-csv .gr-btnrow { flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.gr-acc-csv .gr-acc-lead { margin: 0; }
+.gr-acc-sub { font-size: 13px; font-weight: 800; color: var(--text); }
 .gr-acc-pin { margin-top: 14px; padding-top: 12px; border-top: 2px dashed var(--line-soft); }
 .gr-acc-pin .gr-field { margin-bottom: 8px; }
 .gr-field-col { max-width: 360px; margin-left: auto; }
@@ -581,6 +585,55 @@ const token = {
   set: (v) => localStorage.setItem(TOKEN_KEY, v),
   clear: () => localStorage.removeItem(TOKEN_KEY),
 };
+
+const CSV_FILES = [
+  { name: "members", label: "メンバー" },
+  { name: "raids", label: "開催" },
+  { name: "stock", label: "在庫と日程" },
+  { name: "parties", label: "攻略パーティー" },
+];
+
+// データを CSV でダウンロード（ギルドマスター・許可されたメンバーだけ）
+function CsvDownloads() {
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const download = async (f) => {
+    setBusy(f.name); setErr("");
+    try {
+      const res = await fetch(`/api/export/${f.name}`, { headers: { Authorization: `Bearer ${token.get()}` } });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || (res.status === 404
+          ? "この機能はサーバーの更新待ちです。サーバーの再起動が終わると使えます" : "ダウンロードに失敗しました"));
+      }
+      const blob = await res.blob();
+      const name = (res.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || `raid-sync-${f.name}.csv`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (e) {
+      setErr(e.message || "ダウンロードに失敗しました");
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <div className="gr-acc-csv">
+      <div className="gr-acc-sub">データを CSV でダウンロード</div>
+      {err && <div className="gr-err">⚠ {err}</div>}
+      <div className="gr-btnrow">
+        {CSV_FILES.map((f) => (
+          <button key={f.name} className="gr-btn sm" disabled={!!busy} onClick={() => download(f)}>
+            {busy === f.name ? "準備中…" : `⬇ ${f.label}`}
+          </button>
+        ))}
+      </div>
+      <p className="gr-acc-lead">ギルドマスターだけが使えます。合言葉などのログイン情報は入りません。</p>
+    </div>
+  );
+}
 
 async function api(path, { method = "GET", body } = {}) {
   const res = await fetch(`/api${path}`, {
@@ -1970,6 +2023,8 @@ export default function RaidSync() {
                 <button className="gr-btn sm" onClick={() => setAccountOpen(false)}>閉じる</button>
                 <button className="gr-btn sm danger" onClick={signOut}>ログアウト</button>
               </div>
+
+              {canDelete(me) && <CsvDownloads />}
 
               {canDelete(me) && !me.isGM && <PinSetter me={me} onDone={() => refresh(true)} />}
 

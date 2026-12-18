@@ -433,6 +433,77 @@ app.delete("/api/parties/:id", auth, (req, res) => {
   res.json({ ok: true });
 });
 
+/* ---------- CSV ダウンロード（ギルドマスター・許可されたメンバーだけ） ---------- */
+
+const jst = (v) => (v == null ? "" : new Date(v).toLocaleString("ja-JP", {
+  timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+}));
+const slotText = (i) => (i >= 48 ? "24:00" : `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+const availText = (json) => {
+  let o;
+  try { o = JSON.parse(json || "{}"); } catch { return ""; }
+  return Object.keys(o).sort().filter((k) => Array.isArray(o[k]) && o[k].length).map((k) => {
+    const s = [...o[k]].sort((a, b) => a - b), parts = [];
+    let a = s[0], p = s[0];
+    for (const x of s.slice(1)) {
+      if (x === p + 1) { p = x; continue; }
+      parts.push(`${slotText(a)}-${slotText(p + 1)}`); a = p = x;
+    }
+    parts.push(`${slotText(a)}-${slotText(p + 1)}`);
+    return `${k.slice(5).replace("-", "/")} ${parts.join(",")}`;
+  }).join(" / ");
+};
+// Excel で数式として読まれないよう、= + - @ で始まる文字には ' を付ける
+const csvCell = (v) => {
+  if (v == null) return "";
+  let s = String(v);
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+const EXPORTS = {
+  members: () => [
+    ["ID", "名前", "マスター", "登録日時", "進捗レベル", "進捗下限%", "進捗上限%", "進捗の更新日時"],
+    ...db.prepare("SELECT * FROM members ORDER BY joined_at").all().map((m) => [
+      m.id, m.name, m.is_gm ? "はい" : "", jst(m.joined_at), m.prog_level ? `Lv${m.prog_level}` : "",
+      m.prog_min, m.prog_max, jst(m.prog_at),
+    ]),
+  ],
+  raids: () => [
+    ["ID", "名前", "開始日", "開始時刻", "終了日", "終了時刻", "作成者", "作成日時"],
+    ...db.prepare("SELECT * FROM raids ORDER BY start").all().map((r) => [
+      r.id, r.name, r.start, r.start_time, r.end, r.end_time, r.created_by, jst(r.created_at),
+    ]),
+  ],
+  stock: () => [
+    ["レイド", "メンバー", "マガタマ", "ツルギ", "真共鳴", "共鳴", "在庫の更新日時", "参加できる時間"],
+    ...db.prepare(`SELECT mr.*, m.name AS mname, r.name AS rname, r.start AS rstart FROM member_raids mr
+      LEFT JOIN members m ON m.id = mr.member_id LEFT JOIN raids r ON r.id = mr.raid_id
+      ORDER BY r.start, m.joined_at`).all().map((x) => [
+      x.rname, x.mname, x.magatama, x.tsurugi, x.shin_kyomei, x.kyomei, jst(x.items_at), availText(x.avail),
+    ]),
+  ],
+  parties: () => [
+    ["ID", "載せた人", "投稿者名", "メモ", "投稿日時", "載せた日時", "画像ファイル", "サイズ(KB)"],
+    ...db.prepare("SELECT * FROM parties ORDER BY COALESCE(posted_at, created_at) DESC").all().map((p) => [
+      p.id, p.member_name, p.author, p.memo, jst(p.posted_at), jst(p.created_at), p.file, Math.round(p.bytes / 1024),
+    ]),
+  ],
+};
+
+app.get("/api/export/:name", auth, (req, res) => {
+  if (!canDelete(req.member)) return res.status(403).json({ error: "ダウンロードできるのはギルドマスターだけです" });
+  const make = Object.hasOwn(EXPORTS, req.params.name) && EXPORTS[req.params.name];
+  if (!make) return res.status(404).json({ error: "見つかりません" });
+  const csv = make().map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  const day = jst(Date.now()).slice(0, 10).replace(/\//g, "");
+  res.set({
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": `attachment; filename="raid-sync-${req.params.name}-${day}.csv"`,
+    "Cache-Control": "no-store",
+  });
+  res.send("﻿" + csv);
+});
+
 app.use(express.static(WEB_DIR));
 app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(WEB_DIR, "index.html")));
 
