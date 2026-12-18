@@ -1260,6 +1260,12 @@ function Progress({ me, members, onSave, registerSaver }) {
   const [busy, setBusy] = useState(false);
   const [touched, setTouched] = useState(false); // 自分で動かしたか（開いただけの初期値は保存しない）
 
+  // 自分で動かしていない間は、保存済みの値（別の端末で保存した分も）に合わせる
+  useEffect(() => {
+    if (touched || !saved) return;
+    setLevel(saved.level); setMin(saved.min); setMax(saved.max);
+  }, [saved?.at, touched]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 「すべて更新」で保存するのは、自分で動かして、まだ保存していないときだけ
   const pending = saved !== undefined && touched
     && (!saved || saved.level !== level || saved.min !== min || saved.max !== max);
@@ -1706,9 +1712,7 @@ export default function RaidSync() {
             onClick={() => { setTab("progress"); setEditing(null); refresh(); }}>進捗度</button>
         </nav>
 
-        {tab === "progress" ? (
-          <Progress me={me} members={members} onSave={saveProgress} registerSaver={registerSaver} />
-        ) : editing ? (
+        {tab === "progress" ? null : editing ? (
           <RaidForm
             initial={editing === "new" ? null : editing}
             onSave={commitRaid}
@@ -1745,7 +1749,7 @@ export default function RaidSync() {
               <button className="gr-btn sm" onClick={() => setTab("raids")}>開催を切替</button>
             </div>
 
-            {tab === "schedule" ? (
+            {tab === "schedule" && (
               <div className="gr-cols split">
                 <Calendar
                   raid={raid} cursor={cursor} setCursor={setCursor}
@@ -1757,13 +1761,21 @@ export default function RaidSync() {
                   onToggleSlots={toggleSlots}
                 />
               </div>
-            ) : (
-              <div className="gr-cols">
-                <Items key={raidId} raidId={raidId} me={me} members={members} onPatch={patchMyRaid} onRefresh={reloadState} onRemoveMember={removeMember} registerSaver={registerSaver} />
-              </div>
             )}
           </>
         )}
+
+        {/* 在庫と進捗度は、ほかのタブを見ている間も入力を保つ（「すべて更新」でまとめて保存できるように）。見えないだけで常に置いておく */}
+        {raid && (
+          <div hidden={tab !== "items" || !!editing}>
+            <div className="gr-cols">
+              <Items key={raidId} raidId={raidId} me={me} members={members} onPatch={patchMyRaid} onRefresh={reloadState} onRemoveMember={removeMember} registerSaver={registerSaver} />
+            </div>
+          </div>
+        )}
+        <div hidden={tab !== "progress"}>
+          <Progress me={me} members={members} onSave={saveProgress} registerSaver={registerSaver} />
+        </div>
 
         <div className="gr-foot">
           開催・予定・在庫は同じリンクを開いたメンバー全員で共有されます。<br />
