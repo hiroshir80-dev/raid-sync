@@ -143,6 +143,10 @@ const CSS = `
 }
 .gr-tab[aria-current="page"] { color: #fff; background: var(--violet); }
 .gr-tab:hover:not([aria-current="page"]) { color: var(--text); background: var(--surface-2); }
+@media (max-width: 520px) {
+  .gr-tabs { gap: 3px; padding: 4px; }
+  .gr-tab { font-size: 12.5px; padding: 10px 2px; white-space: nowrap; }
+}
 
 .gr-cols { display: grid; gap: 18px; }
 .gr-cols > * { min-width: 0; }
@@ -439,6 +443,73 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
 .gr-tbl .num { font-size: 15px; font-weight: 600; }
 .gr-tbl tfoot .num { font-size: 21px; font-weight: 700; }
 @media (max-width: 520px) { .gr-tbl tfoot .num { font-size: 18px; } }
+
+/* --- 在庫の更新・ダイアログ --- */
+.gr-numin.dirty { background: #fff; border-color: var(--gold); box-shadow: 2px 2px 0 var(--gold); }
+.gr-unsaved { font-size: 12px; font-weight: 800; color: var(--gold); margin-right: auto; }
+.gr-modal {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px;
+  background: rgba(43,29,78,.45);
+}
+.gr-dialog {
+  width: 100%; max-width: 320px; text-align: center;
+  background: #fff; border: 3px solid var(--line); border-radius: 22px; box-shadow: 5px 5px 0 var(--line);
+  padding: 22px 18px 18px;
+}
+.gr-dialog .mk {
+  width: 52px; height: 52px; margin: 0 auto 10px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--mint); border: 3px solid var(--line); font-size: 26px; font-weight: 800; color: var(--line);
+}
+.gr-dialog .t { font-family: var(--disp); font-size: 20px; margin-bottom: 6px; }
+.gr-dialog .s { font-size: 13px; font-weight: 700; color: var(--muted); line-height: 1.7; margin-bottom: 16px; word-break: break-all; }
+.gr-dialog .gr-btn { width: 100%; }
+
+/* --- 進捗度 --- */
+.gr-seg { display: flex; gap: 8px; margin-bottom: 16px; }
+.gr-seg button {
+  flex: 1; min-height: 48px; border-radius: 14px; border: 2.5px solid var(--line);
+  background: #fff; color: var(--muted); font-family: var(--num); font-weight: 700; font-size: 22px;
+}
+.gr-seg button[aria-pressed="true"] { background: var(--violet); color: #fff; box-shadow: 2px 2px 0 var(--line); }
+.gr-pnow {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  background: var(--surface-2); border: 2.5px solid var(--line); border-radius: 16px;
+  padding: 10px 14px; margin-bottom: 14px;
+}
+.gr-pnow .lv { font-family: var(--num); font-weight: 700; font-size: 22px; color: var(--violet); }
+.gr-pnow .pc { font-family: var(--num); font-weight: 700; font-size: 34px; color: var(--gold); line-height: 1.1; }
+.gr-pnow .pc small { font-size: 18px; margin-left: 2px; }
+.gr-pnow .st { margin-left: auto; font-size: 12px; font-weight: 800; color: var(--muted); }
+.gr-prow { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.gr-prow > span { width: 34px; flex-shrink: 0; font-size: 12.5px; font-weight: 800; }
+.gr-prow input[type=range] { flex: 1; min-width: 0; height: 32px; accent-color: var(--gold); }
+.gr-prow input[type=number] {
+  width: 62px; flex-shrink: 0; border: 2.5px solid var(--line); border-radius: 10px; background: #fff;
+  padding: 6px 4px; text-align: right; color: var(--text);
+  font-family: var(--num); font-weight: 700; font-size: 18px;
+}
+.gr-prow em { font-style: normal; font-size: 12px; font-weight: 800; color: var(--muted); margin-left: -6px; }
+.gr-pbar {
+  position: relative; height: 16px; border-radius: 999px; overflow: hidden;
+  background: #f6f0fc; border: 2px solid var(--line-soft);
+}
+.gr-pband {
+  position: absolute; top: 0; bottom: 0; min-width: 4px; border-radius: 999px;
+  background: repeating-linear-gradient(-45deg, #ff6aab 0 8px, #ff4f9a 8px 16px);
+}
+.gr-ptick { display: flex; justify-content: space-between; font-family: var(--num); font-size: 11px; color: var(--muted); margin: 3px 2px 0; }
+.gr-plist li { padding: 11px 2px; border-bottom: 2px dashed var(--line-soft); }
+.gr-plist li.me { background: #ffe3f0; border-radius: 10px; padding-left: 8px; padding-right: 8px; }
+.gr-plist .hd { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.gr-plist .nm { font-weight: 800; font-size: 14px; word-break: break-all; }
+.gr-plist .lv {
+  font-family: var(--num); font-weight: 700; font-size: 13px; color: #fff; background: var(--violet);
+  border-radius: 999px; padding: 1px 9px; flex-shrink: 0;
+}
+.gr-plist .pc { margin-left: auto; font-family: var(--num); font-weight: 700; font-size: 18px; color: var(--text); white-space: nowrap; }
+.gr-plist .dt { font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.gr-plist .none { margin-left: auto; font-size: 12.5px; font-weight: 800; color: #c6bcd9; }
+.gr-plist .grp { font-size: 12px; font-weight: 800; color: var(--muted); margin: 14px 0 2px; }
 
 @media (prefers-reduced-motion: reduce) { .gr * { transition: none !important; } }
 `;
@@ -962,28 +1033,68 @@ function DayPlanner({ raid, dateK, members, me, onToggleSlots }) {
 
 /* ===================== 在庫 ===================== */
 
-function NumBox({ label, value, onCommit }) {
-  const [draft, setDraft] = useState(null);
-  const commit = () => {
-    if (draft !== null && draft !== "") onCommit(Math.max(0, Number(draft) || 0));
-    setDraft(null);
-  };
+function NumBox({ label, value, draft, onDraft, onEnter }) {
   return (
     <label className="gr-inbox"><span>{label}</span>
-      <input className="gr-numin" type="number" inputMode="numeric" min="0"
+      <input className={`gr-numin ${draft !== undefined ? "dirty" : ""}`} type="number" inputMode="numeric" min="0"
         value={draft ?? (value || 0)}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => onDraft(e.target.value)}
         onFocus={(e) => e.currentTarget.select()}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        onBlur={commit} />
+        onKeyDown={(e) => e.key === "Enter" && onEnter()} />
     </label>
   );
 }
 
-function Items({ raidId, me, members, onPatch, onRemoveMember }) {
+/* 完了を知らせるダイアログ（OK・Esc・外側タップで閉じる） */
+function Notice({ text, sub, onClose }) {
+  const ok = useRef(null);
+  useEffect(() => {
+    ok.current?.focus();
+    const esc = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return (
+    <div className="gr-modal" onClick={onClose}>
+      <div className="gr-dialog" role="alertdialog" aria-modal="true" aria-labelledby="gr-dlg-t" onClick={(e) => e.stopPropagation()}>
+        <div className="mk" aria-hidden="true">✓</div>
+        <div className="t" id="gr-dlg-t">{text}</div>
+        {sub && <div className="s">{sub}</div>}
+        <button ref={ok} className="gr-btn gold" onClick={onClose}>OK</button>
+      </div>
+    </div>
+  );
+}
+
+function Items({ raidId, me, members, onPatch, onRefresh, onRemoveMember }) {
   const [confirmId, setConfirmId] = useState(null);
+  const [drafts, setDrafts] = useState({}); // 打ち替えたけれどまだ更新していない値
+  const [saving, setSaving] = useState(false);
+  const [saveErr, setSaveErr] = useState("");
+  const [done, setDone] = useState(null); // 更新後のダイアログに出す内容
   const mine = raidOf(me, raidId);
   const canDel = canDelete(me);
+
+  // 実際に変わった項目だけを送る
+  const changes = Object.fromEntries(Object.entries(drafts)
+    .filter(([, v]) => v !== "")
+    .map(([k, v]) => [k, Math.max(0, Math.floor(Number(v) || 0))])
+    .filter(([k, v]) => v !== (Number(mine[k]) || 0)));
+  const dirty = Object.keys(changes).length > 0;
+
+  const update = async () => {
+    if (saving) return;
+    if (document.activeElement?.blur) document.activeElement.blur();
+    setSaving(true); setSaveErr("");
+    let e = dirty ? await onPatch(changes) : null;
+    if (!e) e = await onRefresh(); // 他の人の在庫も読み直して一覧に反映
+    setSaving(false);
+    if (e) return setSaveErr(e);
+    setDrafts({});
+    setDone(dirty
+      ? ITEMS.filter(({ key }) => key in changes).map(({ key, label }) => `${label} ${fmtNum(changes[key])}`).join("・")
+      : "ギルドの一覧を最新にしました");
+  };
 
   const totals = Object.fromEntries(ITEMS.map(({ key }) => [
     key, members.reduce((a, m) => a + (Number(raidOf(m, raidId)[key]) || 0), 0),
@@ -995,11 +1106,20 @@ function Items({ raidId, me, members, onPatch, onRemoveMember }) {
         <div className="gr-ttl">▸ 自分の在庫</div>
         <div className="gr-inputs">
           {ITEMS.map(({ key, label }) => (
-            <NumBox key={key} label={label} value={mine[key]} onCommit={(v) => onPatch({ [key]: v })} />
+            <NumBox key={key} label={label} value={mine[key]} draft={drafts[key]}
+              onDraft={(v) => { setDrafts((d) => ({ ...d, [key]: v })); setSaveErr(""); }}
+              onEnter={update} />
           ))}
         </div>
-        <div className="gr-hint">打ち替えるとギルドの一覧に反映されます。この開催だけの記録です。</div>
+        {saveErr && <div className="gr-err" style={{ marginTop: 12, marginBottom: 0 }}>⚠ {saveErr}</div>}
+        <div className="gr-btnrow" style={{ justifyContent: "flex-end", alignItems: "center", marginTop: 14 }}>
+          {dirty && <span className="gr-unsaved">未更新の入力があります</span>}
+          {dirty && <button className="gr-btn sm" disabled={saving} onClick={() => setDrafts({})}>元に戻す</button>}
+          <button className="gr-btn gold" disabled={saving} onClick={update}>{saving ? "更新中…" : "更新"}</button>
+        </div>
+        <div className="gr-hint">数字を打ち替えて<b>「更新」</b>を押すと、ギルドの一覧に反映されます。この開催だけの記録です。</div>
       </section>
+      {done && <Notice text="更新しました" sub={done} onClose={() => setDone(null)} />}
 
       <section className="gr-panel">
         <div className="gr-ttl">▸ ギルドの在庫
@@ -1065,6 +1185,158 @@ function Items({ raidId, me, members, onPatch, onRemoveMember }) {
         )}
       </section>
     </>
+  );
+}
+
+/* ===================== 進捗度 ===================== */
+
+const PROG_LEVELS = [4, 5];
+const clampPct = (v) => Math.min(100, Math.max(0, Math.round(Number(v) || 0)));
+const pctLabel = (p) => (p.min === p.max ? `${p.min}%` : `${p.min}〜${p.max}%`);
+const shortDate = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+
+function ProgBar({ min, max, label }) {
+  return (
+    <div className="gr-pbar" role="img" aria-label={label}>
+      <span className="gr-pband" style={{ left: `${min}%`, width: `${max - min}%` }} />
+    </div>
+  );
+}
+
+// 数字で入れる欄。打っている途中は反映せず、欄を離れたとき（または Enter）に反映する
+function PctBox({ value, onCommit, label }) {
+  const [draft, setDraft] = useState(null);
+  const commit = () => { if (draft !== null && draft !== "") onCommit(draft); setDraft(null); };
+  return (
+    <input type="number" inputMode="numeric" min="0" max="100" value={draft ?? value} aria-label={label}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      onBlur={commit} />
+  );
+}
+
+function Progress({ me, members, onSave }) {
+  const saved = me.progress;
+  const [level, setLevel] = useState(saved?.level ?? 4);
+  const [min, setMin] = useState(saved?.min ?? 90);
+  const [max, setMax] = useState(saved?.max ?? 100);
+  const [msg, setMsg] = useState(null); // { ok, text }
+  const [busy, setBusy] = useState(false);
+
+  // サーバーが古いまま（進捗度の項目が届いていない）
+  if (saved === undefined) {
+    return (
+      <section className="gr-panel gr-narrow">
+        <div className="gr-empty">
+          <div className="pix">準備中です</div>
+          サーバーの更新が終わると、ここで進捗度を入力できます
+        </div>
+      </section>
+    );
+  }
+
+  // 下限を上げたら上限も押し上げる（逆も同じ）
+  const changeMin = (v) => { const n = clampPct(v); setMin(n); if (n > max) setMax(n); setMsg(null); };
+  const changeMax = (v) => { const n = clampPct(v); setMax(n); if (n < min) setMin(n); setMsg(null); };
+  const dirty = !saved || saved.level !== level || saved.min !== min || saved.max !== max;
+
+  const save = async (body) => {
+    setBusy(true);
+    const e = await onSave(body);
+    setMsg(e ? { text: e } : { ok: true, text: body.clear ? "未入力に戻しました" : "保存しました" });
+    setBusy(false);
+  };
+
+  const entered = members.filter((m) => m.progress)
+    .sort((a, b) => b.progress.level - a.progress.level || b.progress.max - a.progress.max
+      || b.progress.min - a.progress.min);
+  const empty = members.filter((m) => !m.progress);
+
+  return (
+    <div className="gr-cols split">
+      <section className="gr-panel">
+        <div className="gr-ttl">▸ 自分の進捗度</div>
+
+        <div className="gr-seg" role="group" aria-label="レベル">
+          {PROG_LEVELS.map((lv) => (
+            <button key={lv} aria-pressed={level === lv} onClick={() => { setLevel(lv); setMsg(null); }}>Lv{lv}</button>
+          ))}
+        </div>
+
+        <div className="gr-pnow">
+          <span className="lv">Lv{level}</span>
+          <span className="pc">{min === max ? min : `${min}〜${max}`}<small>%</small></span>
+          <span className="st">{saved ? (dirty ? "未保存" : `保存済み ${shortDate(saved.at)}`) : "未入力"}</span>
+        </div>
+
+        <div className="gr-prow">
+          <span>下限</span>
+          <input type="range" min="0" max="100" step="1" value={min}
+            onChange={(e) => changeMin(e.target.value)} aria-label="進捗の下限" />
+          <PctBox value={min} onCommit={changeMin} label="進捗の下限（数字）" />
+          <em>%</em>
+        </div>
+        <div className="gr-prow">
+          <span>上限</span>
+          <input type="range" min="0" max="100" step="1" value={max}
+            onChange={(e) => changeMax(e.target.value)} aria-label="進捗の上限" />
+          <PctBox value={max} onCommit={changeMax} label="進捗の上限（数字）" />
+          <em>%</em>
+        </div>
+
+        <ProgBar min={min} max={max} label={`Lv${level} ${pctLabel({ min, max })}`} />
+        <div className="gr-ptick"><span>0</span><span>50</span><span>100%</span></div>
+
+        {msg && <div className={msg.ok ? "gr-ok" : "gr-err"} style={{ marginTop: 12, marginBottom: 0 }}>{msg.ok ? "✓" : "⚠"} {msg.text}</div>}
+
+        <div className="gr-btnrow" style={{ justifyContent: "flex-end", marginTop: 14 }}>
+          {saved && <button className="gr-btn sm" disabled={busy} onClick={() => save({ clear: true })}>未入力に戻す</button>}
+          <button className="gr-btn gold" disabled={busy || !dirty} onClick={() => save({ level, min, max })}>
+            {busy ? "保存中…" : "保存"}
+          </button>
+        </div>
+
+        <div className="gr-hint">
+          レベル到達を<b>100%</b>として、今どのくらいかをスライダーで入れます。<br />
+          はっきりしないときは<b>下限と上限</b>で幅をつけてください（例：90〜100%）。ぴったりなら両方を同じ値にします。
+        </div>
+      </section>
+
+      <section className="gr-panel">
+        <div className="gr-ttl">▸ ギルドの進捗度
+          <span className="sp" style={{ fontFamily: "var(--body)", fontSize: 11 }}>{entered.length} / {members.length}人 入力済み</span>
+        </div>
+        {entered.length === 0 && (
+          <div className="gr-empty"><div className="pix">まだ誰も未入力</div>左で自分の進捗度を保存すると、ここに並びます</div>
+        )}
+        <ul className="gr-plist">
+          {entered.map((m) => {
+            const p = m.progress;
+            return (
+              <li key={m.id} className={m.id === me.id ? "me" : ""}>
+                <div className="hd">
+                  <span className="nm">{m.name}{m.id === me.id && "（自分）"}</span>
+                  <span className="lv">Lv{p.level}</span>
+                  <span className="pc">{pctLabel(p)}</span>
+                </div>
+                <ProgBar min={p.min} max={p.max} label={`${m.name} Lv${p.level} ${pctLabel(p)}`} />
+                <div className="dt" style={{ textAlign: "right", marginTop: 3 }}>{shortDate(p.at)} 更新</div>
+              </li>
+            );
+          })}
+        </ul>
+        {empty.length > 0 && (
+          <>
+            <div className="gr-plist"><div className="grp">未入力（{empty.length}人）</div></div>
+            <div className="gr-chips">
+              {empty.map((m) => <span key={m.id} className={`gr-chip off`}>{m.name}</span>)}
+            </div>
+          </>
+        )}
+        <div className="gr-hint">レベルの高い順、同じレベルなら進捗の高い順です。</div>
+      </section>
+    </div>
   );
 }
 
@@ -1230,8 +1502,26 @@ export default function RaidSync() {
     const merged = { ...cur, ...p };
     setMembers((prev) => prev.map((m) =>
       m.id === me.id ? { ...m, raids: { ...(m.raids || {}), [raidId]: merged } } : m));
-    try { await putMyRaid(raidId, p); setErr(""); }
-    catch (e) { setErr(e.message); }
+    try { await putMyRaid(raidId, p); setErr(""); return null; }
+    catch (e) { setErr(e.message); return e.message; }
+  };
+
+  // 在庫の「更新」用：最新の状態を読み直す（失敗したらエラー文を返す）
+  const reloadState = async () => {
+    try {
+      const { members: ms, raids: rs } = await fetchState();
+      setMembers(ms); setRaids(rs); setErr("");
+      return null;
+    } catch { return "保存はできましたが、一覧の読み直しに失敗しました。上の「更新」を押してください"; }
+  };
+
+  // 自分の進捗度を保存（失敗したらエラー文を返す）
+  const saveProgress = async (body) => {
+    try {
+      const { progress } = await api("/me/progress", { method: "PUT", body });
+      setMembers((prev) => prev.map((m) => (m.id === meId ? { ...m, progress } : m)));
+      return null;
+    } catch (e) { return e.message; }
   };
 
   const toggleSlots = (dk, slots, on) => {
@@ -1338,9 +1628,13 @@ export default function RaidSync() {
             onClick={() => { setTab("schedule"); refresh(); }}>共鳴の日程</button>
           <button className="gr-tab" aria-current={tab === "items" ? "page" : undefined}
             onClick={() => { setTab("items"); refresh(); }}>在庫</button>
+          <button className="gr-tab" aria-current={tab === "progress" ? "page" : undefined}
+            onClick={() => { setTab("progress"); setEditing(null); refresh(); }}>進捗度</button>
         </nav>
 
-        {editing ? (
+        {tab === "progress" ? (
+          <Progress me={me} members={members} onSave={saveProgress} />
+        ) : editing ? (
           <RaidForm
             initial={editing === "new" ? null : editing}
             onSave={commitRaid}
@@ -1391,7 +1685,7 @@ export default function RaidSync() {
               </div>
             ) : (
               <div className="gr-cols">
-                <Items raidId={raidId} me={me} members={members} onPatch={patchMyRaid} onRemoveMember={removeMember} />
+                <Items key={raidId} raidId={raidId} me={me} members={members} onPatch={patchMyRaid} onRefresh={reloadState} onRemoveMember={removeMember} />
               </div>
             )}
           </>

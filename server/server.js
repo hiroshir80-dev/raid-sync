@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 8080;
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, "raid-sync.db");
-const WEB_DIR = path.join(__dirname, "..", "web", "dist");
+const WEB_DIR = process.env.WEB_DIR || path.join(__dirname, "..", "web", "dist");
 
 /* ---------- DB ---------- */
 
@@ -68,6 +68,13 @@ if (!raidCols.includes("end_time")) {
   db.exec(`ALTER TABLE raids ADD COLUMN end_time TEXT NOT NULL DEFAULT '23:59'`);
 }
 
+// 進捗度（アカウントごと。開催には紐づかない）：レベルと、進捗の幅（下限〜上限 %）
+const memberCols = db.prepare("PRAGMA table_info(members)").all().map((c) => c.name);
+for (const col of ["prog_level", "prog_min", "prog_max", "prog_at"]) {
+  if (!memberCols.includes(col)) db.exec(`ALTER TABLE members ADD COLUMN ${col} INTEGER`);
+}
+const PROG_LEVELS = [4, 5];
+
 /* ---------- ヘルパー ---------- */
 
 const rand = (n = 16) => crypto.randomBytes(n).toString("hex");
@@ -96,6 +103,8 @@ const publicMember = (m) => ({
   isGM: !!m.is_gm,
   hasPin: !!m.pin_hash,
   joinedAt: m.joined_at,
+  progress: m.prog_level == null ? null
+    : { level: m.prog_level, min: m.prog_min, max: m.prog_max, at: m.prog_at },
   raids: Object.fromEntries(
     db.prepare("SELECT * FROM member_raids WHERE member_id = ?").all(m.id)
       .map((r) => [r.raid_id, {
@@ -246,6 +255,26 @@ app.put("/api/me/raids/:raidId", auth, (req, res) => {
       shin_kyomei=excluded.shin_kyomei, kyomei=excluded.kyomei
   `).run(req.member.id, raidId, avail, magatama, tsurugi, shinKyomei, kyomei);
   res.json({ ok: true });
+});
+
+// 自分の進捗度（レベルと、進捗の幅 下限〜上限 %）。clear: true で未入力に戻す
+app.put("/api/me/progress", auth, (req, res) => {
+  if (req.body.clear) {
+    db.prepare("UPDATE members SET prog_level=NULL, prog_min=NULL, prog_max=NULL, prog_at=NULL WHERE id=?")
+      .run(req.member.id);
+    return res.json({ progress: null });
+  }
+  const level = Number(req.body.level);
+  const min = Number(req.body.min);
+  const max = Number(req.body.max);
+  if (!PROG_LEVELS.includes(level)) return res.status(400).json({ error: "レベルは Lv4 か Lv5 を選んでください" });
+  const ok = (n) => Number.isInteger(n) && n >= 0 && n <= 100;
+  if (!ok(min) || !ok(max)) return res.status(400).json({ error: "進捗は 0〜100% の整数で入力してください" });
+  if (min > max) return res.status(400).json({ error: "下限は上限以下にしてください" });
+  const at = Date.now();
+  db.prepare("UPDATE members SET prog_level=?, prog_min=?, prog_max=?, prog_at=? WHERE id=?")
+    .run(level, min, max, at, req.member.id);
+  res.json({ progress: { level, min, max, at } });
 });
 
 // アカウントを削除できるのは、ギルドマスターと名前に「soil」を含むメンバー（大文字小文字は区別しない）
