@@ -468,7 +468,7 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
   background: var(--mint); border: 3px solid var(--line); font-size: 26px; font-weight: 800; color: var(--line);
 }
 .gr-dialog .t { font-family: var(--disp); font-size: 20px; margin-bottom: 6px; }
-.gr-dialog .s { font-size: 13px; font-weight: 700; color: var(--muted); line-height: 1.7; margin-bottom: 16px; word-break: break-all; }
+.gr-dialog .s { font-size: 13px; font-weight: 700; color: var(--muted); line-height: 1.7; margin-bottom: 16px; word-break: break-all; white-space: pre-line; }
 .gr-dialog .gr-btn { width: 100%; }
 
 /* --- 進捗度 --- */
@@ -1073,7 +1073,19 @@ function Notice({ text, sub, onClose }) {
   );
 }
 
-function Items({ raidId, me, members, onPatch, onRefresh, onRemoveMember }) {
+/* ヘッダーの「すべて更新」に、まだ保存していない入力の保存役を登録する。
+   save は保存するものがなければ null、あれば { text } か { error } を返す非同期関数を返す */
+function usePendingSaver(register, name, save) {
+  const ref = useRef(save);
+  ref.current = save;
+  useEffect(() => {
+    if (!register) return undefined;
+    register(name, () => ref.current);
+    return () => register(name, null);
+  }, [register, name]);
+}
+
+function Items({ raidId, me, members, onPatch, onRefresh, onRemoveMember, registerSaver }) {
   const [confirmId, setConfirmId] = useState(null);
   const [drafts, setDrafts] = useState({}); // 打ち替えたけれどまだ更新していない値
   const [saving, setSaving] = useState(false);
@@ -1088,6 +1100,14 @@ function Items({ raidId, me, members, onPatch, onRefresh, onRemoveMember }) {
     .map(([k, v]) => [k, Math.max(0, Math.floor(Number(v) || 0))])
     .filter(([k, v]) => v !== (Number(mine[k]) || 0)));
   const dirty = Object.keys(changes).length > 0;
+  const changesLabel = ITEMS.filter(({ key }) => key in changes).map(({ key, label }) => `${label} ${fmtNum(changes[key])}`).join("・");
+
+  usePendingSaver(registerSaver, "items", dirty ? async () => {
+    const e = await onPatch(changes);
+    if (e) return { error: e };
+    setDrafts({}); setSaveErr("");
+    return { text: `在庫：${changesLabel}` };
+  } : null);
 
   const update = async () => {
     if (saving) return;
@@ -1098,9 +1118,7 @@ function Items({ raidId, me, members, onPatch, onRefresh, onRemoveMember }) {
     setSaving(false);
     if (e) return setSaveErr(e);
     setDrafts({});
-    setDone(dirty
-      ? ITEMS.filter(({ key }) => key in changes).map(({ key, label }) => `${label} ${fmtNum(changes[key])}`).join("・")
-      : "ギルドの一覧を最新にしました");
+    setDone(dirty ? changesLabel : "ギルドの一覧を最新にしました");
   };
 
   const totals = Object.fromEntries(ITEMS.map(({ key }) => [
@@ -1233,13 +1251,24 @@ function PctBox({ value, onCommit, label }) {
   );
 }
 
-function Progress({ me, members, onSave }) {
+function Progress({ me, members, onSave, registerSaver }) {
   const saved = me.progress;
   const [level, setLevel] = useState(saved?.level ?? 4);
   const [min, setMin] = useState(saved?.min ?? 90);
   const [max, setMax] = useState(saved?.max ?? 100);
   const [msg, setMsg] = useState(null); // { ok, text }
   const [busy, setBusy] = useState(false);
+  const [touched, setTouched] = useState(false); // 自分で動かしたか（開いただけの初期値は保存しない）
+
+  // 「すべて更新」で保存するのは、自分で動かして、まだ保存していないときだけ
+  const pending = saved !== undefined && touched
+    && (!saved || saved.level !== level || saved.min !== min || saved.max !== max);
+  usePendingSaver(registerSaver, "progress", pending ? async () => {
+    const e = await onSave({ level, min, max });
+    if (e) { setMsg({ text: e }); return { error: e }; }
+    setMsg({ ok: true, text: "保存しました" }); setTouched(false);
+    return { text: `進捗度：Lv${level} ${pctLabel({ min, max })}` };
+  } : null);
 
   // サーバーが古いまま（進捗度の項目が届いていない）
   if (saved === undefined) {
@@ -1254,14 +1283,15 @@ function Progress({ me, members, onSave }) {
   }
 
   // 下限を上げたら上限も押し上げる（逆も同じ）
-  const changeMin = (v) => { const n = clampPct(v); setMin(n); if (n > max) setMax(n); setMsg(null); };
-  const changeMax = (v) => { const n = clampPct(v); setMax(n); if (n < min) setMin(n); setMsg(null); };
+  const changeMin = (v) => { const n = clampPct(v); setMin(n); if (n > max) setMax(n); setMsg(null); setTouched(true); };
+  const changeMax = (v) => { const n = clampPct(v); setMax(n); if (n < min) setMin(n); setMsg(null); setTouched(true); };
   const dirty = !saved || saved.level !== level || saved.min !== min || saved.max !== max;
 
   const save = async (body) => {
     setBusy(true);
     const e = await onSave(body);
     setMsg(e ? { text: e } : { ok: true, text: body.clear ? "未入力に戻しました" : "保存しました" });
+    if (!e) setTouched(false);
     setBusy(false);
   };
 
@@ -1277,7 +1307,7 @@ function Progress({ me, members, onSave }) {
 
         <div className="gr-seg" role="group" aria-label="レベル">
           {PROG_LEVELS.map((lv) => (
-            <button key={lv} aria-pressed={level === lv} onClick={() => { setLevel(lv); setMsg(null); }}>Lv{lv}</button>
+            <button key={lv} aria-pressed={level === lv} onClick={() => { setLevel(lv); setMsg(null); setTouched(true); }}>Lv{lv}</button>
           ))}
         </div>
 
@@ -1394,12 +1424,30 @@ export default function RaidSync() {
     }
   }, []);
 
-  // 右上の「更新」：読み直しが終わったらダイアログで知らせる
-  const [refreshedAt, setRefreshedAt] = useState(null);
+  // 右上の「すべて更新」：まだ保存していない入力（在庫・進捗度）を保存してから、全体を読み直す
+  const savers = useRef({});
+  const registerSaver = useCallback((name, get) => {
+    if (get) savers.current[name] = get; else delete savers.current[name];
+  }, []);
+  const [refreshed, setRefreshed] = useState(null); // { at, saved: [...] }
   const refreshByButton = async () => {
-    if (await refresh(false)) setRefreshedAt(nowHM());
+    if (document.activeElement?.blur) document.activeElement.blur(); // 打ちかけの数字欄を確定させる
+    await new Promise((r) => setTimeout(r, 0));
+    setBusy(true);
+    const saved = [], errors = [];
+    for (const get of Object.values(savers.current)) {
+      const save = get();
+      if (!save) continue;
+      const r = await save();
+      if (r.error) errors.push(r.error); else saved.push(r.text);
+    }
+    const ok = await refresh(true);
+    setBusy(false);
+    if (errors.length) return setErr(`保存できなかった入力があります：${errors.join(" / ")}`);
+    if (!ok) return setErr("サーバーにつながりませんでした。接続を確認して更新してください。");
+    setRefreshed({ at: nowHM(), saved });
   };
-  const closeRefreshed = useCallback(() => setRefreshedAt(null), []);
+  const closeRefreshed = useCallback(() => setRefreshed(null), []);
 
   // 起動時：保存済みのログイン情報で復帰する
   useEffect(() => {
@@ -1538,7 +1586,7 @@ export default function RaidSync() {
       const { members: ms, raids: rs } = await fetchState();
       setMembers(ms); setRaids(rs); setErr("");
       return null;
-    } catch { return "保存はできましたが、一覧の読み直しに失敗しました。上の「更新」を押してください"; }
+    } catch { return "保存はできましたが、一覧の読み直しに失敗しました。右上の「すべて更新」を押してください"; }
   };
 
   // 自分の進捗度を保存（失敗したらエラー文を返す）
@@ -1596,7 +1644,7 @@ export default function RaidSync() {
         <div className="gr-top-in">
           <div className="gr-logo">RAID SYNC<small>まもダン ギルド共鳴調整</small></div>
           <div className="gr-top-r">
-            <button className="gr-btn sm" onClick={refreshByButton} disabled={busy}>{busy ? "更新中" : "更新"}</button>
+            <button className="gr-btn sm" onClick={refreshByButton} disabled={busy}>{busy ? "更新中" : "すべて更新"}</button>
             <button
               className="gr-avatar" onClick={() => setAccountOpen((v) => !v)}
               aria-expanded={accountOpen} aria-label="アカウント"
@@ -1659,7 +1707,7 @@ export default function RaidSync() {
         </nav>
 
         {tab === "progress" ? (
-          <Progress me={me} members={members} onSave={saveProgress} />
+          <Progress me={me} members={members} onSave={saveProgress} registerSaver={registerSaver} />
         ) : editing ? (
           <RaidForm
             initial={editing === "new" ? null : editing}
@@ -1711,7 +1759,7 @@ export default function RaidSync() {
               </div>
             ) : (
               <div className="gr-cols">
-                <Items key={raidId} raidId={raidId} me={me} members={members} onPatch={patchMyRaid} onRefresh={reloadState} onRemoveMember={removeMember} />
+                <Items key={raidId} raidId={raidId} me={me} members={members} onPatch={patchMyRaid} onRefresh={reloadState} onRemoveMember={removeMember} registerSaver={registerSaver} />
               </div>
             )}
           </>
@@ -1719,12 +1767,14 @@ export default function RaidSync() {
 
         <div className="gr-foot">
           開催・予定・在庫は同じリンクを開いたメンバー全員で共有されます。<br />
-          他の人の入力は「更新」を押すと反映されます。
+          右上の「すべて更新」で、まだ保存していない入力を保存し、他の人の入力も反映します。
         </div>
       </div>
 
-      {refreshedAt && (
-        <Notice text="更新が完了しました" sub={`${refreshedAt} 時点の最新の内容を表示しています`} onClose={closeRefreshed} />
+      {refreshed && (
+        <Notice text="更新が完了しました" onClose={closeRefreshed}
+          sub={[...(refreshed.saved.length ? ["保存した入力", ...refreshed.saved, ""] : []),
+            `${refreshed.at} 時点の最新の内容を表示しています`].join("\n")} />
       )}
     </div>
   );
