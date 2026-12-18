@@ -1007,7 +1007,7 @@ function DayPlanner({ raid, dateK, members, me, onToggleSlots }) {
       {max > 0 ? (
         <div className="gr-best">
           <div>
-            <div className="gr-best-lb">いちばん集まる時間</div>
+            <div className="gr-best-lb">一番集まる時間</div>
             <div className="gr-best-tm">{bestLabel}</div>
           </div>
           <div className="gr-best-n"><b>{max}</b> / {members.length}人<br />参加可能</div>
