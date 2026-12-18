@@ -125,7 +125,11 @@ const CSS = `
   display: block; font-family: var(--body); font-weight: 800; font-size: 10.5px; color: var(--line);
   letter-spacing: .08em; margin-top: 3px; text-shadow: none;
 }
-.gr-top-r { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.gr-logo .nw { white-space: nowrap; }
+@media (max-width: 420px) { .gr-logo { font-size: 16px; } }
+@media (max-width: 340px) { .gr-logo { font-size: 14.5px; } }
+.gr-top-r { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.gr-top-r .gr-btn { white-space: nowrap; }
 .gr-avatar {
   width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
   background: var(--sun); border: 3px solid var(--line); box-shadow: 2px 2px 0 var(--line);
@@ -1941,7 +1945,7 @@ export default function RaidSync() {
 
       <div className="gr-top">
         <div className="gr-top-in">
-          <div className="gr-logo">RAID SYNC<small>まもダン ギルド共鳴調整</small></div>
+          <div className="gr-logo"><span className="nw">はいたっち</span><span className="nw">RAID SYNC</span><small>まもダン ギルド共鳴調整</small></div>
           <div className="gr-top-r">
             <button className="gr-btn sm" onClick={refreshByButton} disabled={busy}>{busy ? "更新中" : "すべて更新"}</button>
             <button
