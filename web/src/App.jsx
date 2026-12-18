@@ -125,7 +125,7 @@ const CSS = `
   display: block; font-family: var(--body); font-weight: 800; font-size: 10.5px; color: var(--line);
   letter-spacing: .08em; margin-top: 3px; text-shadow: none;
 }
-.gr-logo .nw { white-space: nowrap; }
+.gr-logo .nw, .gr-gate h2 .nw { white-space: nowrap; }
 @media (max-width: 420px) { .gr-logo { font-size: 16px; } }
 @media (max-width: 340px) { .gr-logo { font-size: 14.5px; } }
 .gr-top-r { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
@@ -703,7 +703,7 @@ function Gate({ members, onEnter, onCreate }) {
     <div className="gr">
       <style>{CSS}</style>
       <div className="gr-gate">
-        <h2>RAID SYNC</h2>
+        <h2><span className="nw">はいたっち</span> <span className="nw">RAID SYNC</span></h2>
         <p>
           ギルドで共鳴の時間を合わせるためのアプリです。<br />
           名前を入れるだけで、どの端末からでも同じアカウントに入れます。
