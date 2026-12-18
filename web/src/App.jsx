@@ -1945,7 +1945,7 @@ export default function RaidSync() {
 
       <div className="gr-top">
         <div className="gr-top-in">
-          <div className="gr-logo"><span className="nw">はいたっち</span><span className="nw">RAID SYNC</span><small>まもダン ギルド共鳴調整</small></div>
+          <div className="gr-logo"><span className="nw">はいたっち</span> <span className="nw">RAID SYNC</span><small>まもダン ギルド共鳴調整</small></div>
           <div className="gr-top-r">
             <button className="gr-btn sm" onClick={refreshByButton} disabled={busy}>{busy ? "更新中" : "すべて更新"}</button>
             <button
