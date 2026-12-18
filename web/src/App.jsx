@@ -170,7 +170,15 @@ const CSS = `
 .gr-ptbody .by .at { font-family: var(--num); font-weight: 600; color: var(--muted); }
 .gr-ptbody .by .sp { margin-left: auto; }
 .gr-ptbody .up { font-size: 11.5px; font-weight: 700; color: var(--muted); }
-.gr-ptmeta input[type=datetime-local] { min-width: 0; font-size: 15px; }
+/* 日時の入力欄：iPhone の Safari は幅の指定を無視して中身の幅に広がるので、見た目の既定を外して枠に収める */
+.gr-ptmeta .gr-field { min-width: 0; }
+.gr-field input[type=datetime-local], .gr-field input[type=date], .gr-field input[type=time] {
+  display: block; width: 100%; max-width: 100%; min-width: 0;
+  -webkit-appearance: none; appearance: none;
+  min-height: 46px; font-size: 16px; text-align: left;
+}
+.gr-field input::-webkit-date-and-time-value { text-align: left; }
+.gr-field input::-webkit-datetime-edit { padding: 0; }
 @media (max-width: 520px) { .gr-ptmeta { flex-direction: column; gap: 0; } }
 .gr-viewer { position: fixed; inset: 0; z-index: 110; background: rgba(20,12,40,.88); display: grid; place-items: center; padding: 14px; }
 .gr-viewer img { max-width: 100%; max-height: calc(100dvh - 140px); border-radius: 10px; background: #fff; }
