@@ -1304,7 +1304,7 @@ function Progress({ me, members, onSave }) {
       </section>
 
       <section className="gr-panel">
-        <div className="gr-ttl">▸ ギルドの進捗度
+        <div className="gr-ttl">▸ 個人のレイド進捗度
           <span className="sp" style={{ fontFamily: "var(--body)", fontSize: 11 }}>{entered.length} / {members.length}人 入力済み</span>
         </div>
         {entered.length === 0 && (
@@ -1369,11 +1369,20 @@ export default function RaidSync() {
       setMembers(ms);
       setRaids(rs);
       setErr("");
+      if (!quiet) setBusy(false);
+      return true;
     } catch {
-      if (!quiet) setErr("サーバーにつながりませんでした。接続を確認して更新してください。");
+      if (!quiet) { setErr("サーバーにつながりませんでした。接続を確認して更新してください。"); setBusy(false); }
+      return false;
     }
-    if (!quiet) setBusy(false);
   }, []);
+
+  // 右上の「更新」：読み直しが終わったらダイアログで知らせる
+  const [refreshedAt, setRefreshedAt] = useState(null);
+  const refreshByButton = async () => {
+    if (await refresh(false)) setRefreshedAt(nowHM());
+  };
+  const closeRefreshed = useCallback(() => setRefreshedAt(null), []);
 
   // 起動時：保存済みのログイン情報で復帰する
   useEffect(() => {
@@ -1570,7 +1579,7 @@ export default function RaidSync() {
         <div className="gr-top-in">
           <div className="gr-logo">RAID SYNC<small>まもダン ギルド共鳴調整</small></div>
           <div className="gr-top-r">
-            <button className="gr-btn sm" onClick={refresh} disabled={busy}>{busy ? "更新中" : "更新"}</button>
+            <button className="gr-btn sm" onClick={refreshByButton} disabled={busy}>{busy ? "更新中" : "更新"}</button>
             <button
               className="gr-avatar" onClick={() => setAccountOpen((v) => !v)}
               aria-expanded={accountOpen} aria-label="アカウント"
@@ -1696,6 +1705,10 @@ export default function RaidSync() {
           他の人の入力は「更新」を押すと反映されます。
         </div>
       </div>
+
+      {refreshedAt && (
+        <Notice text="更新が完了しました" sub={`${refreshedAt} 時点の最新の内容を表示しています`} onClose={closeRefreshed} />
+      )}
     </div>
   );
 }
