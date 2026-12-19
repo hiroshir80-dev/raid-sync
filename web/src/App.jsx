@@ -446,6 +446,7 @@ button.gr-slot-bar { display: block; padding: 0; text-align: left; color: inheri
   text-align: center; margin-bottom: 12px;
 }
 .gr-gate input:focus { outline: 3px solid var(--sky); outline-offset: 2px; }
+.gr-gate p.gr-firstpin { color: var(--text); font-weight: 700; text-align: left; margin: 4px 0 10px; }
 .gr-gate .gr-btn { width: 100%; padding: 13px; font-size: 16px; }
 
 .gr-namelist { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; margin-bottom: 12px; }
@@ -751,10 +752,15 @@ function Gate({ members, onEnter, onCreate }) {
   const found = members.find((m) => m.name === trimmed);
   const isNew = !!trimmed && !found;
   const needPin = !!(found?.isGM || found?.hasPin);
+  const firstPin = !!(found?.isGM && !found?.hasPin); // 合言葉のないマスター：最初のログインで決める
 
   const submit = async () => {
     setErr("");
     if (!trimmed) return setErr("名前を入力してください");
+    if (firstPin) {
+      if (pin.length < 4) return setErr("合言葉は4文字以上にしてください");
+      if (pin !== pin2) return setErr("合言葉が一致しません");
+    }
     setBusy(true);
     let msg = null;
     if (found) {
@@ -804,7 +810,20 @@ function Gate({ members, onEnter, onCreate }) {
           placeholder="ゲーム内の名前" maxLength={16} aria-label="名前" autoComplete="off"
         />
 
-        {needPin && (
+        {firstPin ? (
+          <>
+            <p className="gr-firstpin">ギルドマスターになりました。初めてのログインなので、合言葉を決めてください。次からはこの合言葉で入ります。</p>
+            <input
+              type="password" value={pin} onChange={(e) => setPin(e.target.value)}
+              placeholder="新しい合言葉（4文字以上）" aria-label="新しい合言葉" autoComplete="new-password"
+            />
+            <input
+              type="password" value={pin2} onChange={(e) => setPin2(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && submit()}
+              placeholder="合言葉をもう一度" aria-label="合言葉の確認" autoComplete="new-password"
+            />
+          </>
+        ) : needPin && (
           <input
             type="password" value={pin} onChange={(e) => setPin(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}

@@ -192,6 +192,16 @@ app.post("/api/login", (req, res) => {
   const pin = String(req.body.pin || "");
   const m = db.prepare("SELECT * FROM members WHERE name = ?").get(name);
   if (!m) return res.status(404).json({ error: "その名前のアカウントが見つかりません" });
+  // 合言葉のないマスター（あとからマスターにした人）は、最初のログインで合言葉を決める
+  if (m.is_gm && !m.pin_hash) {
+    if (pin.length < 4) {
+      return res.status(401).json({ error: "初めてのログインです。合言葉（4文字以上）を決めてください", setPin: true });
+    }
+    const salt = rand(8);
+    db.prepare("UPDATE members SET salt = ?, pin_hash = ? WHERE id = ?").run(salt, hashPin(pin, salt), m.id);
+    const updated = db.prepare("SELECT * FROM members WHERE id = ?").get(m.id);
+    return res.json({ member: publicMember(updated), token: issueToken(m.id) });
+  }
   if (m.is_gm || m.pin_hash) {
     if (!pin) {
       return res.status(401).json({ error: m.is_gm ? "ギルドマスターの合言葉を入力してください" : "合言葉を入力してください" });
